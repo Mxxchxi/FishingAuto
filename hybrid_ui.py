@@ -9,7 +9,7 @@ def install(App, root_path):
     original_poll=App.poll
     def init(self):
         self.root=tk.Tk(); self.root.title("FishingAuto V1.8 | Aurora Tuning Studio")
-        self.root.geometry("1060x760"); self.root.minsize(800,650); self.root.configure(bg=BG)
+        self.root.geometry("1060x760"); self.root.minsize(920,740); self.root.configure(bg=BG)
         self.q=queue.Queue(); self.engine=None; self.worker=None; self.cfg=DEFAULT.copy()
         try: self.cfg.update(json.loads((root_path/"config.json").read_text()))
         except (OSError,ValueError): pass
@@ -73,7 +73,7 @@ def install(App, root_path):
         for k,label in [("auto_fishing","Auto Fishing"),("auto_minigame","Auto Minigame"),("auto_restart","Auto Restart"),("auto_recovery","Auto Recovery"),("debug","Debug View"),("dry_run","Preview only (no input)"),("show_overlay","Show overlay")]:
             ttk.Checkbutton(quick,text=label,variable=self.vars[k]).pack(anchor="w",pady=4)
         ttk.Label(quick,text="Settings apply on next start. Overlay switches apply live.",style="Muted.TLabel",wraplength=250).pack(anchor="w",pady=8)
-        # Scrollable tuning pages preserve every original variable and validated range.
+        # Tabbed tuning pages preserve every original variable and validated range.
         subtabs=ttk.Notebook(tuning); subtabs.pack(fill="both",expand=True)
         def section(name,fields):
             p=ttk.Frame(subtabs,padding=10); subtabs.add(p,text=name)
@@ -134,4 +134,5 @@ def install(App, root_path):
         self.render()
     App.__init__=init
     App.poll=poll
+    App.render=render
     App.open_advanced=lambda self:self.tabs.select(self.tuning_page)
