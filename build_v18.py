@@ -14,6 +14,7 @@ with tempfile.TemporaryDirectory() as tmp:
  (app/'CHANGELOG_V1.8.txt').write_text('Hybrid dashboard, tuning tabs and live position graph. Original engine, defaults and overlay retained.\n')
  subprocess.check_call([sys.executable,'-m','compileall','-q',str(app)])
  subprocess.check_call([sys.executable,'-m','unittest','discover','-v'],cwd=app)
+ subprocess.check_call([sys.executable,'-c',"from main import App; from settings import DEFAULT; a=App(); a.root.update(); assert set(a.vars)==set(DEFAULT); a.render(); a.open_advanced(); a.root.update_idletasks(); a.root.destroy()"],cwd=app)
  target=out/'FishingAuto.zip'
  with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED) as z:
   for f in sorted(app.rglob('*')):
