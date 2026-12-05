@@ -3,25 +3,20 @@ from tkinter import ttk,messagebox,simpledialog
 import urllib.request,json,secrets,hashlib,urllib.error
 BASE="https://aicwnkqgluvaxjijczfs.supabase.co"
 PUB="sb_publishable_6MuQEjRIkcxMgkBsYGtoQA_osaTxWxn"
-token=""
-def request(path,method="GET",body=None,auth=True):
-    h={"apikey":PUB,"Content-Type":"application/json","Prefer":"return=representation"}
-    if auth:h["Authorization"]="Bearer "+token
-    req=urllib.request.Request(BASE+path,data=None if body is None else json.dumps(body).encode(),headers=h,method=method)
+password=""
+def api(action,**fields):
+    req=urllib.request.Request(BASE+"/functions/v1/license-admin",data=json.dumps(dict(action=action,password=password,**fields)).encode(),headers={"Content-Type":"application/json","apikey":PUB},method="POST")
     try:
-        with urllib.request.urlopen(req,timeout=15) as r:
-            raw=r.read();return json.loads(raw) if raw else None
-    except urllib.error.HTTPError as e:raise RuntimeError("Request failed: HTTP "+str(e.code))
+        with urllib.request.urlopen(req,timeout=25) as r: result=json.load(r)
+    except urllib.error.HTTPError as e: raise RuntimeError("Request failed: HTTP "+str(e.code))
+    if not result.get("ok"):raise RuntimeError(result.get("code","DENIED"))
+    return result
 root=tk.Tk();root.title("FishingAuto Admin Key Manager");root.geometry("880x540")
 root.withdraw()
-email=simpledialog.askstring("Admin login","Supabase Auth email",parent=root)
-password=simpledialog.askstring("Admin login","Password",show="*",parent=root) if email else None
+password=simpledialog.askstring("Admin login","Admin Key",show="*",parent=root)
 if not password:root.destroy();raise SystemExit
-try:
-    token=request("/auth/v1/token?grant_type=password","POST",{"email":email,"password":password},False)["access_token"]
-    if not request("/rest/v1/fa_admins?select=user_id"):raise RuntimeError("Account is not authorized as admin")
+try:api("login")
 except Exception as e:messagebox.showerror("Login failed",str(e));root.destroy();raise SystemExit
-del password
 root.deiconify()
 frame=ttk.Frame(root,padding=12);frame.pack(fill="both",expand=True)
 ttk.Label(frame,text="FishingAuto / License Manager",font=("Segoe UI",18,"bold")).pack(anchor="w")
@@ -34,7 +29,7 @@ for c,w in zip(("note","state","days","expiry","device"),(180,100,80,210,160)):t
 tree.pack(fill="both",expand=True)
 def refresh():
     try:
-        rows=request("/rest/v1/fa_licenses?select=id,note,revoked,duration_days,expires_at,hwid_hash&order=created_at.desc")
+        rows=api("list")["rows"]
         tree.delete(*tree.get_children())
         for x in rows:tree.insert("","end",iid=x["id"],values=(x["note"],"Revoked" if x["revoked"] else ("Bound" if x["hwid_hash"] else "Unused"),x["duration_days"] or "Lifetime",x["expires_at"] or "-",x["hwid_hash"][:12] if x["hwid_hash"] else "-"))
     except Exception as e:messagebox.showerror("Error",str(e))
@@ -42,8 +37,7 @@ def create():
     try:
         d=None if days.get().strip().lower()=="lifetime" else int(days.get())
         if d is not None and not 1<=d<=36500:raise ValueError("Invalid days")
-        key="FA-"+secrets.token_hex(24).upper()
-        request("/rest/v1/fa_licenses","POST",{"key_hash":hashlib.sha256(key.encode()).hexdigest(),"duration_days":d,"note":note.get()})
+        key=api("create",days=d,note=note.get())["key"]
         root.clipboard_clear();root.clipboard_append(key);root.update()
         messagebox.showinfo("Created / copied",key+"\nSave this key now; only its hash is stored online.")
         refresh()
@@ -52,7 +46,7 @@ def modify(body):
     sel=tree.selection()
     if not sel:return
     if not messagebox.askyesno("Confirm","Apply change to selected license?"):return
-    try:request("/rest/v1/fa_licenses?id=eq."+sel[0],"PATCH",body);refresh()
+    try:api("reset" if "hwid_hash" in body else ("revoke" if body["revoked"] else "enable"),id=sel[0]);refresh()
     except Exception as e:messagebox.showerror("Error",str(e))
 ttk.Button(bar,text="Generate & Copy",command=create).pack(side="left")
 actions=ttk.Frame(frame);actions.pack(fill="x",pady=8)
