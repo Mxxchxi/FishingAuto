@@ -15,17 +15,15 @@ function Ready($tag){
     $app=App-Path $tag
     return ((Test-Path (Join-Path $app 'main.py')) -and (Test-Path (Join-Path $app 'run.bat')) -and ((Test-Path (Join-Path $app '.venv\Scripts\python.exe')) -or (Test-Path (Join-Path $app '.venv-auto\Scripts\python.exe'))))
 }
-function Invoke-Gh([string[]]$Arguments){
-    $result=& gh @Arguments
-    if($LASTEXITCODE -ne 0){throw "GitHub CLI failed ($LASTEXITCODE)."}
-    return $result
-}
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 function Install-Release($tag){
     $stage=Join-Path $root ('stage-'+[guid]::NewGuid().ToString('N'))
     $dest=Join-Path $root $tag
     New-Item -ItemType Directory -Path $stage | Out-Null
     try{
-        Invoke-Gh @('release','download',$tag,'--repo',$repo,'--pattern','FishingAuto.zip','--pattern','SHA256SUMS.txt','--dir',$stage) | Out-Host
+        $base = "https://github.com/$repo/releases/download/$tag"
+        Invoke-WebRequest -UseBasicParsing -Uri "$base/FishingAuto.zip" -OutFile (Join-Path $stage 'FishingAuto.zip')
+        Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS.txt" -OutFile (Join-Path $stage 'SHA256SUMS.txt')
         $zip=Join-Path $stage 'FishingAuto.zip'
         $expected=(Get-Content (Join-Path $stage 'SHA256SUMS.txt') -Raw).Trim()
         if($expected -notmatch '^([A-Fa-f0-9]{64})\s+\*?FishingAuto\.zip$'){throw 'Invalid checksum manifest'}
@@ -58,19 +56,16 @@ try{
         $selected=$previous
     }elseif(-not $Offline){
         try{
-            if(-not (Get-Command gh -ErrorAction SilentlyContinue)){throw 'Install GitHub CLI: winget install --id GitHub.cli -e, then reopen this launcher.'}
-            & gh auth status --hostname github.com 2>$null | Out-Null
-            if($LASTEXITCODE -ne 0){
-                & gh auth login --hostname github.com --web
-                if($LASTEXITCODE -ne 0){throw 'GitHub sign-in failed'}
-            }
-            $tag=(Invoke-Gh @('release','view','--repo',$repo,'--json','tagName','--jq','.tagName')).Trim()
+            $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases" -Headers @{'User-Agent'='FishingAuto-Launcher';'Accept'='application/vnd.github+json'} -TimeoutSec 30
+            $release = $releases | Where-Object { -not $_.draft -and -not $_.prerelease -and $_.assets.name -contains 'FishingAuto.zip' -and $_.assets.name -contains 'SHA256SUMS.txt' } | Select-Object -First 1
+            if (-not $release) { throw 'No compatible public Python release found.' }
+            $tag = [string]$release.tag_name
             if($tag -notmatch '^v[0-9]+\.[0-9]+(\.[0-9]+)?$'){throw 'Unsupported release tag'}
             if(-not (Ready $tag)){Install-Release $tag}
             $selected=$tag
         }catch{
             Write-Warning $_.Exception.Message
-            if(-not (Ready $current)){throw 'No working local version. Publish a release and sign in with repository access.'}
+            if(-not (Ready $current)){throw 'No working local version. Publish a compatible public release.'}
             Write-Host '[OFFLINE] Using cached version.'
         }
     }
