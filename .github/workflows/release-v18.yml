@@ -1,0 +1,19 @@
+name: Publish FishingAuto V1.8
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install "opencv-python>=4.8,<5" "numpy>=1.24,<3" "mss>=9,<11" "Pillow>=10,<13"
+      - run: python build_v18.py
+      - name: Publish verified package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create v1.8 dist/FishingAuto.zip dist/SHA256SUMS.txt --title "FishingAuto V1.8 Hybrid" --notes "Aurora dashboard and Tuning Lab; original engine retained."
