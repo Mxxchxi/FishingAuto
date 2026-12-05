@@ -1,6 +1,9 @@
 name: Publish FishingAuto V1.8
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-v18.yml']
 permissions:
   contents: write
 jobs:
