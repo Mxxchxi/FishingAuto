@@ -1,0 +1,23 @@
+name: FishingAuto V1.9 test release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-v19.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install "opencv-python>=4.8,<5" "numpy>=1.24,<3" "mss>=9,<11" "Pillow>=10,<13"
+      - run: python -m py_compile admin_key_manager.py license_client.py
+      - run: python build_v19.py
+      - name: Publish test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create v1.9 dist/FishingAuto.zip dist/SHA256SUMS.txt --prerelease --title "FishingAuto V1.9 License Test" --notes "Automatic HWID binding and online license validation. Windows user acceptance test pending."
