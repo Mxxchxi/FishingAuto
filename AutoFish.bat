@@ -10,8 +10,6 @@ exit /b %RC%
 #__FA_PS__
 $ErrorActionPreference='Stop'
 [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
-if (-not (Test-Path -LiteralPath $env:FISHINGAUTO_KEY_FILE)) { [IO.File]::WriteAllText($env:FISHINGAUTO_KEY_FILE,''); throw 'Enter your key in key.txt and reopen this launcher.' }
-if ([string]::IsNullOrWhiteSpace([IO.File]::ReadAllText($env:FISHINGAUTO_KEY_FILE))) { throw 'Enter your key in key.txt and reopen this launcher.' }
 $repo='Mxxchxi/FishingAuto'
 $role=$env:FA_ROLE
 $asset=if($role -eq 'admin'){'FishingAuto-Admin.zip'}else{'FishingAuto.zip'}

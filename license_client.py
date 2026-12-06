@@ -1,6 +1,6 @@
 import hashlib, json, os, pathlib, re, threading, queue, urllib.request, urllib.error
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, simpledialog
 URL="https://aicwnkqgluvaxjijczfs.supabase.co/functions/v1/license-check"
 def hwid():
     import winreg
@@ -18,19 +18,34 @@ def check(key,device):
         try:return {"ok":False,"code":json.load(e).get("code","DENIED")}
         except Exception:return {"ok":False,"code":"DENIED"}
     except Exception:return {"ok":False,"code":"NETWORK_OR_SERVER_ERROR"}
+def key_path():
+    return pathlib.Path(os.environ.get("FISHINGAUTO_KEY_FILE",str(pathlib.Path(__file__).resolve().with_name("key.txt"))))
 def read_key_file():
-    path = pathlib.Path(os.environ.get("FISHINGAUTO_KEY_FILE",str(pathlib.Path(__file__).resolve().with_name("key.txt"))))
-    try:key=path.read_text(encoding="utf-8-sig").strip()
-    except OSError:raise ValueError("Open key.txt next to the launcher and enter your key.")
-    if not key or "\n" in key or "\r" in key:raise ValueError("Enter exactly one key in key.txt, then restart.")
+    try:key=key_path().read_text(encoding="utf-8-sig").strip()
+    except FileNotFoundError:return ""
+    if "\n" in key or "\r" in key:raise ValueError("Enter exactly one key in key.txt.")
     return key
+def save_entered_key(key):
+    # Never replace a nonempty key file.
+    if read_key_file():return
+    path=key_path()
+    path.write_text(key+"\n",encoding="utf-8")
 def launch(App):
     root=tk.Tk();root.withdraw()
-    try:key=read_key_file().upper();device=hwid()
+    try:
+        key=read_key_file()
+        entered=not key
+        if entered:key=simpledialog.askstring("FishingAuto","Enter License Key",show="*",parent=root)
+        if not key or not key.strip():root.destroy();return
+        key=key.strip().upper()
+        device=hwid()
     except Exception as e:messagebox.showerror("FishingAuto",str(e),parent=root);root.destroy();return
     result=check(key,device)
     if not result.get("ok"):
         messagebox.showerror("Activation denied",result["code"],parent=root);root.destroy();return
+    if entered:
+        try:save_entered_key(key)
+        except OSError:messagebox.showwarning("Save failed","Activation succeeded, but key.txt could not be saved.",parent=root)
     root.destroy()
     app=App(); app.root.title("FishingAuto | Licensed")
     results=queue.Queue()

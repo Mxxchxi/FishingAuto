@@ -47,19 +47,32 @@ def copy_text(key):
     root.clipboard_clear();root.clipboard_append(key);root.update()
     if root.clipboard_get()!=key:raise RuntimeError("Clipboard verification failed")
 
+def key_path():
+    return pathlib.Path(os.environ.get("FISHINGAUTO_KEY_FILE",str(pathlib.Path(__file__).resolve().with_name("key.txt"))))
 def read_key_file():
-    path = pathlib.Path(os.environ.get("FISHINGAUTO_KEY_FILE",str(pathlib.Path(__file__).resolve().with_name("key.txt"))))
-    try:key=path.read_text(encoding="utf-8-sig").strip()
-    except OSError:raise ValueError("Open key.txt next to the launcher and enter your key.")
-    if not key or "\n" in key or "\r" in key:raise ValueError("Enter exactly one key in key.txt, then restart.")
+    try:key=key_path().read_text(encoding="utf-8-sig").strip()
+    except FileNotFoundError:return ""
+    if "\n" in key or "\r" in key:raise ValueError("Enter exactly one key in key.txt.")
     return key
+def save_entered_key(key):
+    # Never replace a nonempty key file.
+    if read_key_file():return
+    path=key_path()
+    path.write_text(key+"\n",encoding="utf-8")
 
-root=tk.Tk();root.title("FishingAuto Admin Key Manager V1.9.4");root.geometry("1000x580")
+root=tk.Tk();root.title("FishingAuto Admin Key Manager V1.9.5");root.geometry("1000x580")
 root.withdraw()
-try:password=read_key_file()
-except ValueError as e:messagebox.showerror("Admin key.txt",str(e),parent=root);root.destroy();raise SystemExit
-try:api("login")
-except Exception as e:messagebox.showerror("Login failed",str(e));root.destroy();raise SystemExit
+try:
+    password=read_key_file()
+    entered=not password
+    if entered:password=simpledialog.askstring("Admin login","Enter Admin Key",show="*",parent=root)
+    if not password or not password.strip():root.destroy();raise SystemExit
+    password=password.strip()
+    api("login")
+    if entered:
+        try:save_entered_key(password)
+        except OSError:messagebox.showwarning("Save failed","Login succeeded, but key.txt could not be saved.",parent=root)
+except Exception as e:messagebox.showerror("Login failed",str(e),parent=root);root.destroy();raise SystemExit
 root.deiconify()
 try:history=load_history()
 except Exception as e:messagebox.showerror("History error","Cannot decrypt local history: "+str(e));root.destroy();raise SystemExit
