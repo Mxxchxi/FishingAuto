@@ -30,7 +30,7 @@ class OverlayPageTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         p=patch.dict(os.environ,{"LOCALAPPDATA":self.tmp.name});p.start();self.addCleanup(p.stop)
         self.a=App();self.addCleanup(self.a.root.destroy)
-        self.a.tabs.select(self.a.overlay_page);self.a.root.update()
+        self.a.tabs.select(self.a.dashboard_page);self.a.root.update()
     def test_fit(self):
         self.assertEqual(fit_16_9(640,360),(0,0,640,360))
         self.assertEqual(fit_16_9(1000,360),(180,0,640,360))
@@ -39,7 +39,9 @@ class OverlayPageTests(unittest.TestCase):
         a=self.a
         for size in ("920x740","1060x760","1200x900"):
             a.root.geometry(size);a.root.update()
+            a.tabs.select(a.overlay_page);a.root.update()
             self.assertLess(a.game_overlay_card.winfo_rootx(),a.telemetry_card.winfo_rootx())
+            a.tabs.select(a.dashboard_page);a.root.update()
             self.assertGreater(a.preview.winfo_height(),60)
             x,y,w,h=a.preview.viewport
             self.assertGreaterEqual(x,0);self.assertGreaterEqual(y,0)

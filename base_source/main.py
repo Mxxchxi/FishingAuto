@@ -263,7 +263,7 @@ class App:
                     self.write('Stopped; release attempted')
         except queue.Empty:pass
         self.update_overlay()
-        self.root.after(33,self.poll)
+        self.poll_after=self.root.after(33,self.poll)
     def close(self):
         self.stop()
         if self.worker:self.worker.join(timeout=1)
