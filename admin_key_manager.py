@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog
 import urllib.request,json,hashlib,urllib.error,os,pathlib,re,ctypes
 from ctypes import wintypes
+from release_version import VERSION
 BASE="https://aicwnkqgluvaxjijczfs.supabase.co"
 PUB="sb_publishable_6MuQEjRIkcxMgkBsYGtoQA_osaTxWxn"
 password=""
@@ -60,7 +61,7 @@ def save_entered_key(key):
     path=key_path()
     path.write_text(key+"\n",encoding="utf-8")
 
-root=tk.Tk();root.title("FishingAuto Admin Key Manager V1.9.5");root.geometry("1000x580")
+root=tk.Tk();root.title(f"FishingAuto Admin Key Manager V{VERSION}");root.geometry("1000x580")
 root.withdraw()
 try:
     password=read_key_file()

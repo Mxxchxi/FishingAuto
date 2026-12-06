@@ -1,6 +1,7 @@
 import hashlib, json, os, pathlib, re, threading, queue, urllib.request, urllib.error
 import tkinter as tk
 from tkinter import messagebox, simpledialog
+from release_version import VERSION
 URL="https://aicwnkqgluvaxjijczfs.supabase.co/functions/v1/license-check"
 def hwid():
     import winreg
@@ -47,7 +48,7 @@ def launch(App):
         try:save_entered_key(key)
         except OSError:messagebox.showwarning("Save failed","Activation succeeded, but key.txt could not be saved.",parent=root)
     root.destroy()
-    app=App(); app.root.title("FishingAuto | Licensed")
+    app=App(); app.root.title(f"FishingAuto V{VERSION} | Licensed")
     results=queue.Queue()
     def worker():results.put(check(key,device))
     def receive():

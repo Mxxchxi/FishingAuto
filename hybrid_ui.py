@@ -1,14 +1,15 @@
-"""FishingAuto V1.8 Hybrid desktop UI; uses original App lifecycle."""
+"""FishingAuto Hybrid desktop UI; uses original App lifecycle."""
 import tkinter as tk
 from tkinter import ttk
 from collections import deque
 import json, queue, time
 from settings import DEFAULT, RANGES, ADVANCED
+from release_version import VERSION
 BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
 def install(App, root_path):
     original_poll=App.poll
     def init(self):
-        self.root=tk.Tk(); self.root.title("FishingAuto V1.8 | Aurora Tuning Studio")
+        self.root=tk.Tk(); self.root.title(f"FishingAuto V{VERSION} | Aurora Tuning Studio")
         self.root.geometry("1060x760"); self.root.minsize(920,740); self.root.configure(bg=BG)
         self.q=queue.Queue(); self.engine=None; self.worker=None; self.cfg=DEFAULT.copy()
         try: self.cfg.update(json.loads((root_path/"config.json").read_text()))
@@ -34,7 +35,7 @@ def install(App, root_path):
         outer=ttk.Frame(self.root,padding=14); outer.pack(fill="both",expand=True)
         head=ttk.Frame(outer); head.pack(fill="x")
         ttk.Label(head,text="FishingAuto",font=("Segoe UI",24,"bold"),foreground=ACC).pack(side="left")
-        ttk.Label(head,text="V1.8 / Aurora Tuning Studio",foreground=MUTED).pack(side="right")
+        ttk.Label(head,text=f"V{VERSION} / Aurora Tuning Studio",foreground=MUTED).pack(side="right")
         self.status=tk.StringVar(value="READY / F8 start or pause / F9 stop")
         ttk.Label(outer,textvariable=self.status,wraplength=900).pack(anchor="w",pady=5)
         actions=ttk.Frame(outer); actions.pack(fill="x",pady=(0,8))
