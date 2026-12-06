@@ -2,6 +2,7 @@ import hashlib, json, os, pathlib, re, threading, queue, urllib.request, urllib.
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 from release_version import VERSION
+from license_clock import LicenseClock
 URL="https://aicwnkqgluvaxjijczfs.supabase.co/functions/v1/license-check"
 def hwid():
     import winreg
@@ -49,17 +50,60 @@ def launch(App):
         except OSError:messagebox.showwarning("Save failed","Activation succeeded, but key.txt could not be saved.",parent=root)
     root.destroy()
     app=App(); app.root.title(f"FishingAuto V{VERSION} | Licensed")
+    clock=LicenseClock()
+    try:clock.sync(result)
+    except (KeyError,ValueError,TypeError):
+        messagebox.showerror("License validation","Server time unavailable",parent=app.root);app.close();return
     results=queue.Queue()
+    pending=False;closed=False;scheduled={};last_expired=False
+    def schedule(name,delay,fn):
+        old=scheduled.pop(name,None)
+        if old is not None:app.root.after_cancel(old)
+        def run():
+            scheduled.pop(name,None)
+            if not closed:fn()
+        scheduled[name]=app.root.after(delay,run)
+    def cleanup(event):
+        nonlocal closed
+        if event.widget is app.root:
+            closed=True
+            for ident in scheduled.values():
+                try:app.root.after_cancel(ident)
+                except tk.TclError:pass
+            scheduled.clear()
+    app.root.bind("<Destroy>",cleanup,add="+")
     def worker():results.put(check(key,device))
-    def receive():
-        try:r=results.get_nowait()
-        except queue.Empty:app.root.after(200,receive);return
-        if r.get("ok"):app.root.after(300000,recheck);return
-        app.stop()
-        messagebox.showerror("License validation",r["code"],parent=app.root)
+    def deny(code):
+        app.license_allowed=False;app.stop()
+        messagebox.showerror("License validation",code,parent=app.root)
         app.close()
+    def receive():
+        nonlocal pending,last_expired
+        try:r=results.get_nowait()
+        except queue.Empty:schedule("receive",200,receive);return
+        pending=False
+        if not r.get("ok"):deny(r.get("code","DENIED"));return
+        try:clock.sync(r)
+        except (KeyError,ValueError,TypeError):deny("Server time unavailable");return
+        last_expired=False
+        app.license_allowed=clock.remaining()!=0
+        app.license_refresh.state(["!disabled"])
+        schedule("sync",60000,recheck)
     def recheck():
+        nonlocal pending
+        if pending or closed:return
+        pending=True;app.license_refresh.state(["disabled"])
         threading.Thread(target=worker,daemon=True).start()
-        app.root.after(200,receive)
-    app.root.after(300000,recheck)
+        schedule("receive",200,receive)
+    def tick():
+        nonlocal last_expired
+        value,expiry,color=clock.display()
+        app.license_value.set(value);app.license_expiry.set(expiry)
+        app.license_value_label.configure(foreground=color)
+        if clock.remaining()==0 and not last_expired:
+            last_expired=True;app.license_allowed=False;app.stop();recheck()
+        schedule("tick",1000,tick)
+    app.license_refresh.configure(command=recheck,state="normal")
+    app.license_allowed=clock.remaining()!=0
+    tick();schedule("sync",60000,recheck)
     app.root.mainloop()

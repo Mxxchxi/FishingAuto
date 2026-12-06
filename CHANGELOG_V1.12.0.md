@@ -1,0 +1,2 @@
+# V1.12.0 License Management
+Admin add/remove days, expiry editor, timed/lifetime conversion, audit history, search/filter. User countdown based on server time and monotonic elapsed time; 60-second recheck, manual sync and expiry stop. Existing key/HWID/algorithm/config preserved. Unused licenses require at least one day; direct expiry editor only for activated keys. Real Windows and authenticated admin E2E acceptance pending.

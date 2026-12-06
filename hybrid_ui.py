@@ -24,6 +24,7 @@ def install(App, root_path):
         original_overlay_error(self,msg)
     def start(self):
         if getattr(self,'starting',False) or (self.worker and self.worker.is_alive()):return
+        if not getattr(self,'license_allowed',True):return
         if self.pro_settings.invalid:
             self.pro_settings.reveal_invalid();self.write('START blocked: invalid settings');return
         self.starting=True
@@ -117,12 +118,21 @@ def install(App, root_path):
         self.status_dot.pack(side="left",padx=(0,8))
         status_info=ttk.Frame(actions,style="Card.TFrame");status_info.pack(side="left",fill="x",expand=True)
         self.state_label=ttk.Label(status_info,textvariable=self.engine_state,style="Card.TLabel",font=("Segoe UI",16,"bold"),foreground=STATE_COLORS["STOPPED"]);self.state_label.pack(anchor="w")
-        ttk.Label(status_info,textvariable=self.engine_detail,style="Muted.TLabel",wraplength=430).pack(anchor="w")
+        ttk.Label(status_info,textvariable=self.engine_detail,style="Muted.TLabel",wraplength=190).pack(anchor="w")
         self.global_save=ttk.Button(actions,text="Save settings",command=self.save);self.global_save.pack(side="right",padx=(6,0))
         self.start_button=ttk.Button(actions,text="START / F10",command=self.toggle,style="Accent.TButton",width=15);self.start_button.pack(side="right",padx=6)
         runtime=ttk.Frame(actions,style="Card.TFrame");runtime.pack(side="right",padx=8)
         ttk.Label(runtime,text="RUNTIME",style="Muted.TLabel").pack(anchor="e")
         ttk.Label(runtime,textvariable=self.engine_runtime,style="Card.TLabel",font=("Segoe UI",12,"bold")).pack(anchor="e")
+        self.license_allowed=True
+        self.license_value=tk.StringVar(value="Not connected")
+        self.license_expiry=tk.StringVar(value="License check pending")
+        self.license_panel=ttk.Frame(actions,style="Card.TFrame",padding=(6,0));self.license_panel.pack(side="right",padx=4)
+        lh=ttk.Frame(self.license_panel,style="Card.TFrame");lh.pack(fill="x")
+        ttk.Label(lh,text="LICENSE REMAINING",style="Muted.TLabel",font=("Segoe UI",8)).pack(side="left")
+        self.license_refresh=ttk.Button(lh,text="Sync",width=4,style="Pro.TButton",state="disabled");self.license_refresh.pack(side="right",padx=(5,0))
+        self.license_value_label=ttk.Label(self.license_panel,textvariable=self.license_value,style="Card.TLabel",font=("Segoe UI",13,"bold"),foreground=ACC);self.license_value_label.pack(anchor="w")
+        ttk.Label(self.license_panel,textvariable=self.license_expiry,style="Muted.TLabel",font=("Segoe UI",8)).pack(anchor="w")
         self.tabs=ttk.Notebook(outer); self.tabs.pack(fill="both",expand=True)
         def page(name):
             p=ttk.Frame(self.tabs,padding=10); self.tabs.add(p,text=name); return p
@@ -286,7 +296,7 @@ def install(App, root_path):
             radius=14+2*math.sin(time.monotonic()*4)
             self.status_dot.create_oval(20-radius,20-radius,20+radius,20+radius,outline="#27533d",width=3)
         self.status_dot.create_oval(12,12,28,28,fill=color,outline="")
-        self.start_button.configure(text="STOP / F10" if alive else "START / F10",style="Stop.TButton" if alive else "Accent.TButton",state="disabled" if getattr(self,"starting",False) or (not alive and self.pro_settings.invalid) else "normal")
+        self.start_button.configure(text="STOP / F10" if alive else "START / F10",style="Stop.TButton" if alive else "Accent.TButton",state="disabled" if getattr(self,"starting",False) or (not alive and (self.pro_settings.invalid or not self.license_allowed)) else "normal")
         self.pro_settings.set_locked(alive or getattr(self,"starting",False))
         self.global_save.state(["disabled"] if alive or getattr(self,"starting",False) or self.pro_settings.invalid else ["!disabled"])
         started=getattr(self.engine,"started",None)

@@ -3,6 +3,8 @@ from tkinter import ttk,messagebox,simpledialog
 import urllib.request,json,hashlib,urllib.error,os,pathlib,re,ctypes
 from ctypes import wintypes
 from release_version import VERSION
+from datetime import datetime, timezone, timedelta
+ICT=timezone(timedelta(hours=7))
 BASE="https://aicwnkqgluvaxjijczfs.supabase.co"
 PUB="sb_publishable_6MuQEjRIkcxMgkBsYGtoQA_osaTxWxn"
 password=""
@@ -61,7 +63,7 @@ def save_entered_key(key):
     path=key_path()
     path.write_text(key+"\n",encoding="utf-8")
 
-root=tk.Tk();root.title(f"FishingAuto Admin Key Manager V{VERSION}");root.geometry("1000x580")
+root=tk.Tk();root.title(f"FishingAuto Admin Key Manager V{VERSION}");root.geometry("1180x650");root.minsize(960,540)
 root.withdraw()
 try:
     password=read_key_file()
@@ -77,24 +79,91 @@ except Exception as e:messagebox.showerror("Login failed",str(e),parent=root);ro
 root.deiconify()
 try:history=load_history()
 except Exception as e:messagebox.showerror("History error","Cannot decrypt local history: "+str(e));root.destroy();raise SystemExit
-row_hashes={}
+row_hashes={};cached_rows=[];server_now=None
+search=tk.StringVar();status_filter=tk.StringVar(value='All')
 frame=ttk.Frame(root,padding=12);frame.pack(fill="both",expand=True)
 ttk.Label(frame,text="FishingAuto / License Manager",font=("Segoe UI",18,"bold")).pack(anchor="w")
 bar=ttk.Frame(frame);bar.pack(fill="x",pady=10)
 days=tk.StringVar(value="30");note=tk.StringVar()
 ttk.Label(bar,text="Days or lifetime").pack(side="left");ttk.Entry(bar,textvariable=days,width=12).pack(side="left",padx=5)
 ttk.Label(bar,text="Note").pack(side="left");ttk.Entry(bar,textvariable=note,width=24).pack(side="left",padx=5)
-tree=ttk.Treeview(frame,columns=("note","state","days","expiry","device","copy"),show="headings",selectmode="browse")
-for c,w in zip(("note","state","days","expiry","device","copy"),(180,100,80,210,160,100)):tree.heading(c,text=c.title());tree.column(c,width=w)
+filters=ttk.Frame(frame);filters.pack(fill="x",pady=(0,6))
+ttk.Label(filters,text="Search Note / ID").pack(side="left");ttk.Entry(filters,textvariable=search,width=28).pack(side="left",padx=6)
+ttk.Combobox(filters,textvariable=status_filter,values=("All","Active","Unused","Expired","Revoked","Lifetime"),state="readonly",width=12).pack(side="left",padx=6)
+tree=ttk.Treeview(frame,columns=("note","state","days","expiry","remaining","device","copy"),show="headings",selectmode="browse")
+for c,w in zip(("note","state","days","expiry","remaining","device","copy"),(160,90,70,190,110,110,100)):tree.heading(c,text=c.title());tree.column(c,width=w)
 tree.pack(fill="both",expand=True)
+def parse_time(s):return datetime.fromisoformat(s.replace("Z","+00:00"))
+def fmt(s):return parse_time(s).astimezone(ICT).strftime("%d %b %Y %H:%M ICT") if s else "-"
+def state(x):
+    if x["revoked"]:return "Revoked"
+    if x["activated_at"] is None:return "Unused"
+    if x["expires_at"] and parse_time(x["expires_at"])<=server_now:return "Expired"
+    return "Lifetime" if x["duration_days"] is None else "Active"
+def remaining(x):
+    if x["duration_days"] is None:return "Lifetime"
+    if not x["activated_at"]:return str(x["duration_days"])+"d (unused)"
+    if not x["expires_at"]:return "Unknown"
+    sec=max(0,int((parse_time(x["expires_at"])-server_now).total_seconds()))
+    return f"{sec//86400}d {sec//3600%24}h {sec//60%60}m"
+def render_rows(*_):
+    sel=tree.selection()
+    tree.delete(*tree.get_children())
+    q=search.get().strip().casefold()
+    for x in cached_rows:
+        st=state(x)
+        if q and q not in (x["note"]+" "+x["id"]).casefold():continue
+        if status_filter.get()!="All" and status_filter.get()!=st:continue
+        tree.insert("","end",iid=x["id"],values=(x["note"],st,x["duration_days"] or "Lifetime",fmt(x["expires_at"]),remaining(x),x["hwid_hash"][:12] if x["hwid_hash"] else "-","Ready" if x.get("key_hash") in history else "Import needed"))
+    if sel and tree.exists(sel[0]):tree.selection_set(sel[0])
 def refresh():
+    global server_now
     try:
-        rows=api("list")["rows"]
-        tree.delete(*tree.get_children())
+        r=api("list");server_now=parse_time(r["server_time"]);cached_rows[:]=r["rows"]
         row_hashes.clear()
-        for x in rows:row_hashes[x["id"]]=x.get("key_hash","")
-        for x in rows:tree.insert("","end",iid=x["id"],values=(x["note"],"Revoked" if x["revoked"] else ("Bound" if x["hwid_hash"] else "Unused"),x["duration_days"] or "Lifetime",x["expires_at"] or "-",x["hwid_hash"][:12] if x["hwid_hash"] else "-","Ready" if x.get("key_hash") in history else "Import needed"))
+        for x in cached_rows:row_hashes[x["id"]]=x.get("key_hash","")
+        render_rows()
     except Exception as e:messagebox.showerror("Error",str(e))
+search.trace_add("write",render_rows);status_filter.trace_add("write",render_rows)
+def selected_id():
+    sel=tree.selection()
+    if not sel:messagebox.showinfo("License","Select a license first.");return None
+    return sel[0]
+def adjustment(mode,sign=1):
+    i=selected_id()
+    if not i:return
+    fields=dict(id=i,mode=mode,days=None,expiry=None)
+    if mode in ("delta","timed"):
+        n=simpledialog.askinteger("License duration","Number of days (1–36500)",minvalue=1,maxvalue=36500,parent=root)
+        if n is None:return
+        fields["days"]=n*sign
+    if mode=="expiry":
+        raw=simpledialog.askstring("Expiry editor","Expiry in Thailand time: YYYY-MM-DD HH:MM:SS",parent=root)
+        if raw is None:return
+        try:fields["expiry"]=datetime.strptime(raw.strip(),"%Y-%m-%d %H:%M:%S").replace(tzinfo=ICT).isoformat()
+        except ValueError:messagebox.showerror("Invalid date","Use YYYY-MM-DD HH:MM:SS");return
+    try:
+        r=api("adjust_preview",**fields)
+        def describe(prefix):
+            d=r[prefix+"_days"];e=r[prefix+"_expiry"]
+            return "Lifetime" if d is None else fmt(e) if e else str(d)+" days on activation"
+        msg=f"Before: {describe('before')}\nAfter: {describe('after')}\n\nRevoked status and HWID remain unchanged. Apply?"
+        if not messagebox.askyesno("Confirm license change",msg,parent=root,default="no"):return
+        api("adjust_apply",token=r["token"],**fields)
+        refresh();messagebox.showinfo("Updated","License adjustment saved and audited.")
+    except Exception as e:messagebox.showerror("Adjustment failed",str(e))
+def show_history():
+    i=selected_id()
+    if not i:return
+    try:r=api("history",id=i)
+    except Exception as e:messagebox.showerror("History",str(e));return
+    win=tk.Toplevel(root);win.title("License adjustment history");win.geometry("900x400")
+    t=ttk.Treeview(win,columns=("time","operation","before","after"),show="headings")
+    for c,w in zip(("time","operation","before","after"),(200,110,240,240)):t.heading(c,text=c.title());t.column(c,width=w)
+    sb=ttk.Scrollbar(win,command=t.yview);t.configure(yscrollcommand=sb.set);sb.pack(side="right",fill="y");t.pack(fill="both",expand=True)
+    def val(x,p):
+        return "Lifetime" if x[p+"_duration"] is None else fmt(x[p+"_expiry"]) if x[p+"_expiry"] else str(x[p+"_duration"])+" days"
+    for x in r["rows"]:t.insert("","end",values=(fmt(x["changed_at"]),x["operation"],val(x,"before"),val(x,"after")))
 def show_key(key):
     win=tk.Toplevel(root);win.title("License Key");win.transient(root)
     ttk.Label(win,text="Select the key and press Ctrl+C, or click Copy.").pack(padx=12,pady=8)
@@ -158,6 +227,8 @@ def modify(body):
 ttk.Button(bar,text="Generate & Copy",command=create).pack(side="left")
 actions=ttk.Frame(frame);actions.pack(fill="x",pady=8)
 for name,fn in [("Refresh",refresh),("Copy Key",copy_selected),("Import Existing Key",import_existing),("Reset HWID",lambda:modify({"hwid_hash":None})),("Revoke",lambda:modify({"revoked":True})),("Enable",lambda:modify({"revoked":False})),("Delete Key",delete_selected)]:ttk.Button(actions,text=name,command=fn).pack(side="left",padx=4)
+adjust=ttk.Frame(frame);adjust.pack(fill="x",pady=(0,8))
+for name,fn in [("+ Add Days",lambda:adjustment("delta",1)),("− Remove Days",lambda:adjustment("delta",-1)),("Set Expiry",lambda:adjustment("expiry")),("Lifetime",lambda:adjustment("lifetime")),("Timed Key",lambda:adjustment("timed")),("Audit History",show_history)]:ttk.Button(adjust,text=name,command=fn).pack(side="left",padx=4)
 def double_click(event):
     row=tree.identify_row(event.y)
     if row:tree.selection_set(row);copy_selected()
