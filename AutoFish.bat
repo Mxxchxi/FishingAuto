@@ -61,16 +61,7 @@ try {
                     $cfg=Join-Path $out 'FishingAuto\config.json'
                     $candidates=@()
                     if($backup){$candidates+=Join-Path $backup 'FishingAuto\config.json'}
-                    $candidates+=@(Get-ChildItem -LiteralPath $root -Directory | Where-Object {$_.Name -match '^v\d+\.\d+\.\d+
-        } finally {Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue}
-    }
-    Write-Host "[RUN] $role $tag"
-    Write-Host "[PATH] $dest"
-    $run=Join-Path $dest $entry
-    Push-Location (Split-Path -Parent $run)
-    try { & $run; if($LASTEXITCODE -ne 0){throw "Program exited with code $LASTEXITCODE"} } finally {Pop-Location}
-} finally {$lock.Dispose()}
-} | Sort-Object { [version]($_.Name.Substring(1)) } -Descending | ForEach-Object {Join-Path $_.FullName 'FishingAuto\config.json'})
+                    $candidates+=@(Get-ChildItem -LiteralPath $root -Directory | Where-Object {$_.Name -match '^v\d+\.\d+\.\d+$'} | Sort-Object { [version]($_.Name.Substring(1)) } -Descending | ForEach-Object {Join-Path $_.FullName 'FishingAuto\config.json'})
                     foreach($old in $candidates){if(Test-Path -LiteralPath $old -PathType Leaf){Copy-Item -LiteralPath $old -Destination $cfg -Force;break}}
                 }
                 Move-Item -LiteralPath $out -Destination $dest
@@ -81,6 +72,7 @@ try {
         } finally {Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue}
     }
     Write-Host "[RUN] $role $tag"
+    Write-Host "[PATH] $dest"
     $run=Join-Path $dest $entry
     Push-Location (Split-Path -Parent $run)
     try { & $run; if($LASTEXITCODE -ne 0){throw "Program exited with code $LASTEXITCODE"} } finally {Pop-Location}
