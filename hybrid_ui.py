@@ -12,16 +12,20 @@ from approved_defaults import HIDDEN
 from session_metrics import format_metrics
 from overlay_preview import OverlayPreview
 from modern_ui import install_toggle_style, engine_state, STATE_COLORS
+from pro_settings import ProSettings
 BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
 def install(App, root_path):
     original_poll=App.poll
     original_toggle=App.toggle
+    original_save=App.save
     original_overlay_error=App.overlay_error
     def overlay_error(self,msg):
         self.game_overlay_error=str(msg)
         original_overlay_error(self,msg)
     def start(self):
         if getattr(self,'starting',False) or (self.worker and self.worker.is_alive()):return
+        if self.pro_settings.invalid:
+            self.pro_settings.reveal_invalid();self.write('START blocked: invalid settings');return
         self.starting=True
         self.status.set('STARTING')
         self.update_engine_status(None)
@@ -45,6 +49,13 @@ def install(App, root_path):
         if self.worker and self.worker.is_alive():
             self.stop();return
         start(self)
+    def save(self):
+        if self.worker and self.worker.is_alive():return False
+        if self.pro_settings.invalid:
+            self.pro_settings.reveal_invalid();return False
+        ok=original_save(self)
+        if ok:self.pro_settings.refresh()
+        return ok
     def init(self):
         self.root=tk.Tk(); self.root.title(f"FishingAuto V{VERSION} | FishFisfSnakeSnake Studio")
         self.root.geometry("1060x760"); self.root.minsize(920,740); self.root.configure(bg=BG)
@@ -107,7 +118,7 @@ def install(App, root_path):
         status_info=ttk.Frame(actions,style="Card.TFrame");status_info.pack(side="left",fill="x",expand=True)
         self.state_label=ttk.Label(status_info,textvariable=self.engine_state,style="Card.TLabel",font=("Segoe UI",16,"bold"),foreground=STATE_COLORS["STOPPED"]);self.state_label.pack(anchor="w")
         ttk.Label(status_info,textvariable=self.engine_detail,style="Muted.TLabel",wraplength=430).pack(anchor="w")
-        ttk.Button(actions,text="Save settings",command=self.save).pack(side="right",padx=(6,0))
+        self.global_save=ttk.Button(actions,text="Save settings",command=self.save);self.global_save.pack(side="right",padx=(6,0))
         self.start_button=ttk.Button(actions,text="START / F10",command=self.toggle,style="Accent.TButton",width=15);self.start_button.pack(side="right",padx=6)
         runtime=ttk.Frame(actions,style="Card.TFrame");runtime.pack(side="right",padx=8)
         ttk.Label(runtime,text="RUNTIME",style="Muted.TLabel").pack(anchor="e")
@@ -155,32 +166,8 @@ def install(App, root_path):
         for k,label,var in [("display_graph","Display Graph",self.display_graph),("display_statistics","Display Statistics",self.display_statistics)]:
             cb=ttk.Checkbutton(quick,text=label,variable=var,command=self.apply_graph_display,style="Toggle.TCheckbutton");cb.pack(fill="x",pady=3);self.quick_switches[k]=cb
         ttk.Label(quick,text="Settings apply on next start. Overlay switches apply live.",style="Muted.TLabel",wraplength=210).pack(anchor="w",pady=8)
-        # Tabbed tuning pages preserve every original variable and validated range.
-        # All settings in one scrollable page.
-        scroll=tk.Canvas(tuning,bg=BG,highlightthickness=0)
-        sb=ttk.Scrollbar(tuning,orient="vertical",command=scroll.yview)
-        scroll.configure(yscrollcommand=sb.set);sb.pack(side="right",fill="y");scroll.pack(side="left",fill="both",expand=True)
-        body=ttk.Frame(scroll); wid=scroll.create_window((0,0),window=body,anchor="nw")
-        body.bind("<Configure>",lambda e:scroll.configure(scrollregion=scroll.bbox("all")))
-        scroll.bind("<Configure>",lambda e:scroll.itemconfigure(wid,width=e.width))
-        def section(name,fields):
-            p=card(body,name.upper());p.pack(fill="x",pady=4)
-            # card heading is packed; use a separate grid container.
-            inner=ttk.Frame(p,style="Card.TFrame");inner.pack(fill="x");p=inner
-            p.columnconfigure(1,weight=1)
-            for i,(k,label) in enumerate((k,label) for k,label in fields if k not in HIDDEN):
-                ttk.Label(p,text=label).grid(row=i,column=0,sticky="w",pady=4,padx=(0,10))
-                v=self.vars[k]
-                entry=ttk.Combobox(p,textvariable=v,values=("LMB","SPACE"),state="readonly") if k=="minigame_control" else ttk.Entry(p,textvariable=v)
-                entry.grid(row=i,column=1,sticky="ew",pady=4)
-                if k in RANGES:
-                    lo,hi=RANGES[k]; ttk.Label(p,text=f"{lo} – {hi}",foreground=MUTED).grid(row=i,column=2,padx=10)
-            return p
-        section("General",[("window","Window title contains"),("start_key","Start key (blank = manual)"),("minigame_control","Minigame input (hook LMB)"),("restart_delay","Restart delay (sec)"),("timeout","Timeout (sec)"),("fps","Target FPS")])
-        section("Control",[("deadband","Deadband (px)"),("prediction","Prediction (sec)"),("control_strength","Control Strength")]+ADVANCED[:6])
-        section("Thresholds",[("fish_threshold","Fish Threshold"),("bar_threshold","Bar Threshold"),("mini_threshold","Tube Threshold")])
-        ttk.Label(body,text="Stop before tuning. Fish: component area; Bar: combined score; Tube: template score.",foreground=MUTED).pack(anchor="w",pady=6)
-        ttk.Button(body,text="Restore advanced defaults",command=self.reset_advanced).pack(anchor="w")
+        self.pro_settings=ProSettings(tuning,self)
+        self.pro_settings.pack(fill="both",expand=True)
         self.history=deque(maxlen=180); self.last_stamp=None
         self.apply_graph_display(persist=False)
         self.overlay_page=vision
@@ -299,7 +286,9 @@ def install(App, root_path):
             radius=14+2*math.sin(time.monotonic()*4)
             self.status_dot.create_oval(20-radius,20-radius,20+radius,20+radius,outline="#27533d",width=3)
         self.status_dot.create_oval(12,12,28,28,fill=color,outline="")
-        self.start_button.configure(text="STOP / F10" if alive else "START / F10",style="Stop.TButton" if alive else "Accent.TButton",state="disabled" if getattr(self,"starting",False) else "normal")
+        self.start_button.configure(text="STOP / F10" if alive else "START / F10",style="Stop.TButton" if alive else "Accent.TButton",state="disabled" if getattr(self,"starting",False) or (not alive and self.pro_settings.invalid) else "normal")
+        self.pro_settings.set_locked(alive or getattr(self,"starting",False))
+        self.global_save.state(["disabled"] if alive or getattr(self,"starting",False) or self.pro_settings.invalid else ["!disabled"])
         started=getattr(self.engine,"started",None)
         if alive and isinstance(started,(float,int)):
             t=max(0,int(time.monotonic()-started));self.engine_runtime.set(f"{t//3600:02}:{t//60%60:02}:{t%60:02}")
@@ -317,6 +306,7 @@ def install(App, root_path):
     App.update_overlay=lambda self,*args,**kwargs:None
     App.test_overlay=test_overlay
     App.overlay_error=overlay_error
+    App.save=save
     App.start_live=start
     App.toggle=toggle
     App.__init__=init
