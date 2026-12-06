@@ -19,10 +19,14 @@ Deno.serve(async(req)=>{
  await db("fa_licenses",{key_hash:await hash(key),duration_days:b.days,note:b.note});return reply({ok:true,key});
  }
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.id||""))return reply({ok:false,code:"BAD_REQUEST"},400);
+ if(b.action==="rename"){
+  if(typeof b.name!=="string"||typeof b.expected_name!=="string"||b.name.trim().length===0||Array.from(b.name.trim()).length>200||Array.from(b.expected_name).length>200)return reply({ok:false,code:"BAD_NAME"},400);
+  return reply(await db("rpc/fa_rename_license",{p_id:b.id,p_name:b.name.trim(),p_expected:b.expected_name}));
+ }
  if(b.action==="history")return reply({ok:true,rows:await db("fa_license_adjustments?license_id=eq."+b.id+"&order=id.desc&limit=200",undefined,"GET")});
  if(b.action==="adjust_preview"||b.action==="adjust_apply"){
-  if(!["delta","expiry","lifetime","timed"].includes(b.mode)||!(b.days==null||Number.isInteger(b.days)&&Math.abs(b.days)<=36500)||!(b.expiry==null||typeof b.expiry==="string"&&b.expiry.length<=40&&Number.isFinite(Date.parse(b.expiry)))||(b.action==="adjust_apply"&&!/^[a-f0-9]{32}$/.test(b.token||"")))return reply({ok:false,code:"BAD_REQUEST"},400);
-  return reply(await db("rpc/fa_adjust_license",{p_id:b.id,p_mode:b.mode,p_days:b.days??null,p_expiry:b.expiry??null,p_expected:b.token??null,p_apply:b.action==="adjust_apply"}));
+  if(!["delta","lifetime","timed"].includes(b.mode)||!(b.days==null||Number.isInteger(b.days)&&Math.abs(b.days)<=36500)||b.expiry!=null||(b.action==="adjust_apply"&&!/^[a-f0-9]{32}$/.test(b.token||"")))return reply({ok:false,code:"BAD_REQUEST"},400);
+  return reply(await db("rpc/fa_adjust_license",{p_id:b.id,p_mode:b.mode,p_days:b.days??null,p_expiry:null,p_expected:b.token??null,p_apply:b.action==="adjust_apply"}));
  }
  if(b.action==="delete"){
  const rows=await db("fa_licenses?id=eq."+b.id+"&select=id",undefined,"DELETE");

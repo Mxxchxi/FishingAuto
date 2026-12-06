@@ -20,7 +20,7 @@ jobs:
       - run: python -m pip install "opencv-python>=4.8,<5" "numpy>=1.24,<3" "mss>=9,<11" "Pillow>=10,<13"
       - run: python -m py_compile admin_key_manager.py license_client.py release_version.py
       - run: python -c "from release_version import VERSION; from pathlib import Path; assert VERSION == Path('RELEASE_VERSION.txt').read_text().strip()"
-      - run: python -m unittest -v test_key_file
+      - run: python -m unittest -v test_key_file test_admin_name
       - run: python build_v19.py
       - name: Package admin and checksums
         shell: pwsh

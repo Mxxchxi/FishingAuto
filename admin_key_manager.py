@@ -84,14 +84,14 @@ search=tk.StringVar();status_filter=tk.StringVar(value='All')
 frame=ttk.Frame(root,padding=12);frame.pack(fill="both",expand=True)
 ttk.Label(frame,text="FishingAuto / License Manager",font=("Segoe UI",18,"bold")).pack(anchor="w")
 bar=ttk.Frame(frame);bar.pack(fill="x",pady=10)
-days=tk.StringVar(value="30");note=tk.StringVar()
+days=tk.StringVar(value="30");customer_name=tk.StringVar()
 ttk.Label(bar,text="Days or lifetime").pack(side="left");ttk.Entry(bar,textvariable=days,width=12).pack(side="left",padx=5)
-ttk.Label(bar,text="Note").pack(side="left");ttk.Entry(bar,textvariable=note,width=24).pack(side="left",padx=5)
+ttk.Label(bar,text="Name").pack(side="left");ttk.Entry(bar,textvariable=customer_name,width=24).pack(side="left",padx=5)
 filters=ttk.Frame(frame);filters.pack(fill="x",pady=(0,6))
-ttk.Label(filters,text="Search Note / ID").pack(side="left");ttk.Entry(filters,textvariable=search,width=28).pack(side="left",padx=6)
+ttk.Label(filters,text="Search Name / ID").pack(side="left");ttk.Entry(filters,textvariable=search,width=28).pack(side="left",padx=6)
 ttk.Combobox(filters,textvariable=status_filter,values=("All","Active","Unused","Expired","Revoked","Lifetime"),state="readonly",width=12).pack(side="left",padx=6)
-tree=ttk.Treeview(frame,columns=("note","state","days","expiry","remaining","device","copy"),show="headings",selectmode="browse")
-for c,w in zip(("note","state","days","expiry","remaining","device","copy"),(160,90,70,190,110,110,100)):tree.heading(c,text=c.title());tree.column(c,width=w)
+tree=ttk.Treeview(frame,columns=("name","state","days","expiry","remaining","device","copy"),show="headings",selectmode="browse")
+for c,w in zip(("name","state","days","expiry","remaining","device","copy"),(160,90,70,190,110,110,100)):tree.heading(c,text=c.title());tree.column(c,width=w)
 tree.pack(fill="both",expand=True)
 def parse_time(s):return datetime.fromisoformat(s.replace("Z","+00:00"))
 def fmt(s):return parse_time(s).astimezone(ICT).strftime("%d %b %Y %H:%M ICT") if s else "-"
@@ -130,18 +130,14 @@ def selected_id():
     if not sel:messagebox.showinfo("License","Select a license first.");return None
     return sel[0]
 def adjustment(mode,sign=1):
+    if mode not in ("delta","timed","lifetime"):return
     i=selected_id()
     if not i:return
-    fields=dict(id=i,mode=mode,days=None,expiry=None)
+    fields=dict(id=i,mode=mode,days=None)
     if mode in ("delta","timed"):
         n=simpledialog.askinteger("License duration","Number of days (1–36500)",minvalue=1,maxvalue=36500,parent=root)
         if n is None:return
         fields["days"]=n*sign
-    if mode=="expiry":
-        raw=simpledialog.askstring("Expiry editor","Expiry in Thailand time: YYYY-MM-DD HH:MM:SS",parent=root)
-        if raw is None:return
-        try:fields["expiry"]=datetime.strptime(raw.strip(),"%Y-%m-%d %H:%M:%S").replace(tzinfo=ICT).isoformat()
-        except ValueError:messagebox.showerror("Invalid date","Use YYYY-MM-DD HH:MM:SS");return
     try:
         r=api("adjust_preview",**fields)
         def describe(prefix):
@@ -152,16 +148,35 @@ def adjustment(mode,sign=1):
         api("adjust_apply",token=r["token"],**fields)
         refresh();messagebox.showinfo("Updated","License adjustment saved and audited.")
     except Exception as e:messagebox.showerror("Adjustment failed",str(e))
+def edit_name(event=None):
+    i=selected_id()
+    if not i:return
+    row=next((x for x in cached_rows if x["id"]==i),None)
+    if row is None:messagebox.showerror("Edit Name","Refresh the list first.");return
+    old=row["note"]
+    raw=simpledialog.askstring("Edit Name","Enter customer name (1–200 characters)",initialvalue=old,parent=root)
+    if raw is None:return
+    new=raw.strip()
+    if not new or len(new)>200 or any(ord(c)<32 or 127<=ord(c)<160 for c in new):
+        messagebox.showerror("Edit Name","Enter a valid name, 1–200 characters.");return
+    if new==old:return
+    try:
+        api("rename",id=i,name=new,expected_name=old)
+        refresh()
+    except Exception as e:
+        messagebox.showerror("Rename failed",str(e));refresh()
+    return "break"
 def show_history():
     i=selected_id()
     if not i:return
     try:r=api("history",id=i)
     except Exception as e:messagebox.showerror("History",str(e));return
-    win=tk.Toplevel(root);win.title("License adjustment history");win.geometry("900x400")
+    win=tk.Toplevel(root);win.title("License audit history");win.geometry("900x400")
     t=ttk.Treeview(win,columns=("time","operation","before","after"),show="headings")
     for c,w in zip(("time","operation","before","after"),(200,110,240,240)):t.heading(c,text=c.title());t.column(c,width=w)
     sb=ttk.Scrollbar(win,command=t.yview);t.configure(yscrollcommand=sb.set);sb.pack(side="right",fill="y");t.pack(fill="both",expand=True)
     def val(x,p):
+        if x["operation"]=="rename":return x.get(p+"_name") or "(blank)"
         return "Lifetime" if x[p+"_duration"] is None else fmt(x[p+"_expiry"]) if x[p+"_expiry"] else str(x[p+"_duration"])+" days"
     for x in r["rows"]:t.insert("","end",values=(fmt(x["changed_at"]),x["operation"],val(x,"before"),val(x,"after")))
 def show_key(key):
@@ -180,7 +195,7 @@ def create():
     try:
         d=None if days.get().strip().lower()=="lifetime" else int(days.get())
         if d is not None and not 1<=d<=36500:raise ValueError("Invalid days")
-        key=api("create",days=d,note=note.get())["key"]
+        key=api("create",days=d,note=customer_name.get())["key"]
         try:remember(key)
         except Exception as e:messagebox.showwarning("Save failed","Key was created, but local history could not be saved: "+str(e))
         show_key(key)
@@ -228,9 +243,10 @@ ttk.Button(bar,text="Generate & Copy",command=create).pack(side="left")
 actions=ttk.Frame(frame);actions.pack(fill="x",pady=8)
 for name,fn in [("Refresh",refresh),("Copy Key",copy_selected),("Import Existing Key",import_existing),("Reset HWID",lambda:modify({"hwid_hash":None})),("Revoke",lambda:modify({"revoked":True})),("Enable",lambda:modify({"revoked":False})),("Delete Key",delete_selected)]:ttk.Button(actions,text=name,command=fn).pack(side="left",padx=4)
 adjust=ttk.Frame(frame);adjust.pack(fill="x",pady=(0,8))
-for name,fn in [("+ Add Days",lambda:adjustment("delta",1)),("− Remove Days",lambda:adjustment("delta",-1)),("Set Expiry",lambda:adjustment("expiry")),("Lifetime",lambda:adjustment("lifetime")),("Timed Key",lambda:adjustment("timed")),("Audit History",show_history)]:ttk.Button(adjust,text=name,command=fn).pack(side="left",padx=4)
+for name,fn in [("+ Add Days",lambda:adjustment("delta",1)),("− Remove Days",lambda:adjustment("delta",-1)),("Edit Name (F2)",edit_name),("Lifetime",lambda:adjustment("lifetime")),("Timed Key",lambda:adjustment("timed")),("Audit History",show_history)]:ttk.Button(adjust,text=name,command=fn).pack(side="left",padx=4)
 def double_click(event):
     row=tree.identify_row(event.y)
     if row:tree.selection_set(row);copy_selected()
 tree.bind("<Double-1>",double_click)
+tree.bind("<F2>",edit_name)
 refresh();root.mainloop()
