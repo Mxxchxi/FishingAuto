@@ -7,13 +7,13 @@ with tempfile.TemporaryDirectory() as tmp:
  assert hashlib.sha256(zpath.read_bytes()).hexdigest()=='3b2af43361b1cf1ca280586de84e073307377c9f8f140efb6d9da840ac558dcc'
  with zipfile.ZipFile(zpath) as z:z.extractall(p)
  app=p/'FishingAuto'
- for name in ('license_client.py','hybrid_ui.py','release_version.py','test_start_regression.py'):shutil.copyfile(root/name,app/name)
+ for name in ('license_client.py','hybrid_ui.py','release_version.py','test_start_regression.py','graph_overlay.py'):shutil.copyfile(root/name,app/name)
  m=app/'main.py';s=m.read_text(encoding='utf-8');old="if __name__=='__main__':App().root.mainloop()"
  assert s.count(old)==1
  m.write_text(s.replace(old,"if __name__=='__main__':\n    from license_client import launch\n    launch(App)"),encoding='utf-8')
  subprocess.check_call([sys.executable,'-m','compileall','-q',str(app)])
  subprocess.check_call([sys.executable,'-m','unittest','discover','-v'],cwd=app)
- subprocess.check_call([sys.executable,'-c',"from main import App; from settings import DEFAULT; a=App(); a.root.update(); assert set(a.vars)==set(DEFAULT); from release_version import VERSION; assert VERSION in a.root.title(); a.render(); widgets=lambda w:[w]+[x for c in w.winfo_children() for x in widgets(c)]; labels=[str(x.cget('text')) for x in widgets(a.root) if x.winfo_class() in ('TButton','TCheckbutton')]; assert labels.count('START')==1,labels; assert not any('preview only' in x.lower() or 'start live' in x.lower() or 'start selected' in x.lower() for x in labels),labels; assert not a.vars['dry_run'].get(); assert labels.count('Display Graph')==2; a.display_graph.set(False); a.apply_graph_display(persist=False); assert not a.graph_card.winfo_manager(); a.render(); a.display_graph.set(True); a.apply_graph_display(persist=False); assert a.graph_card.winfo_manager()=='pack'; a.root.destroy()"],cwd=app)
+ subprocess.check_call([sys.executable,'-c',"from main import App; from settings import DEFAULT; a=App(); a.root.update(); assert set(a.vars)==set(DEFAULT); from release_version import VERSION; assert VERSION in a.root.title(); a.render(); widgets=lambda w:[w]+[x for c in w.winfo_children() for x in widgets(c)]; labels=[str(x.cget('text')) for x in widgets(a.root) if x.winfo_class() in ('TButton','TCheckbutton')]; assert labels.count('START')==1,labels; assert not any('preview only' in x.lower() or 'start live' in x.lower() or 'start selected' in x.lower() for x in labels),labels; assert not a.vars['dry_run'].get(); assert labels.count('Display Graph')==2; a.display_graph.set(False); a.apply_graph_display(persist=False); assert a.graph_overlay is None; assert a.graph_card.winfo_manager()=='pack'; a.render(); a.root.destroy()"],cwd=app)
  target=out/'FishingAuto.zip'
  with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED) as z:
   for f in sorted(app.rglob('*')):

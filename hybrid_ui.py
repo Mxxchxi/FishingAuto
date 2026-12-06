@@ -2,7 +2,8 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 from collections import deque
-import json, queue, time, os
+import json, queue, time, os, pathlib
+from graph_overlay import GraphOverlay
 from settings import DEFAULT, RANGES, ADVANCED
 from release_version import VERSION
 BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
@@ -28,10 +29,11 @@ def install(App, root_path):
         self.q=queue.Queue(); self.engine=None; self.worker=None; self.cfg=DEFAULT.copy()
         try: self.cfg.update(json.loads((root_path/"config.json").read_text()))
         except (OSError,ValueError): pass
-        self.graph_path=root_path/"graph_settings.json"
-        try: graph_enabled=json.loads(self.graph_path.read_text(encoding="utf-8")).get("display_graph",True)
-        except (OSError,ValueError,AttributeError): graph_enabled=True
-        self.display_graph=tk.BooleanVar(value=graph_enabled if isinstance(graph_enabled,bool) else True)
+        self.graph_path=pathlib.Path(os.environ.get("LOCALAPPDATA",str(root_path)))/"FishingAuto"/"graph_settings.json"
+        try: graph_enabled=json.loads(self.graph_path.read_text(encoding="utf-8")).get("display_graph",False)
+        except (OSError,ValueError,AttributeError): graph_enabled=False
+        self.display_graph=tk.BooleanVar(value=graph_enabled if isinstance(graph_enabled,bool) else False)
+        self.graph_overlay=None
         self.advanced=None; self.overlay=None; self.overlay_failed=False
         self.vars={k:(tk.BooleanVar(value=self.cfg[k]) if isinstance(v,bool) else tk.StringVar(value=str(self.cfg[k]))) for k,v in DEFAULT.items()}
         self.vars["dry_run"].set(False)
@@ -130,14 +132,17 @@ def install(App, root_path):
         self.old={119:False,120:False}; self.root.after(40,self.poll); self.root.protocol("WM_DELETE_WINDOW",self.close)
     def apply_graph_display(self,persist=True):
         if self.display_graph.get():
-            self.graph_card.pack(fill="x",pady=8)
-        else:
-            self.graph_card.pack_forget()
-            self.history.clear()
-            self.last_stamp=None
-            self.chart.delete("all")
+            if self.graph_overlay is None:
+                try:self.graph_overlay=GraphOverlay(self.root)
+                except Exception as exc:
+                    self.display_graph.set(False)
+                    messagebox.showwarning("Graph Overlay",str(exc),parent=self.root)
+        elif self.graph_overlay is not None:
+            self.graph_overlay.destroy()
+            self.graph_overlay=None
         if persist:
             try:
+                self.graph_path.parent.mkdir(parents=True,exist_ok=True)
                 tmp=self.graph_path.with_suffix(".tmp")
                 tmp.write_text(json.dumps({"display_graph":self.display_graph.get()}),encoding="utf-8")
                 os.replace(tmp,self.graph_path)
@@ -154,13 +159,13 @@ def install(App, root_path):
             r=sample[2]; fish=r["fish"]; bar=r["bar"]
             if bar is not None:c.create_rectangle(x-18,y(bar[0]),x+18,y(bar[1]),outline="#86efac",fill="#26584d",width=2)
             if fish is not None:c.create_oval(x-7,y(fish)-7,x+7,y(fish)+7,fill="#fda4af",outline="")
-            if self.display_graph.get() and sample[4]!=self.last_stamp:
+            if sample[4]!=self.last_stamp:
                 self.history.append((now,fish,None if bar is None else sum(bar)/2)); self.last_stamp=sample[4]
         else:
             c.create_text(x,h/2,text="WAITING",fill=MUTED)
             if self.history and self.history[-1][1:]!=(None,None):self.history.append((now,None,None))
-        if not self.display_graph.get():return
         while self.history and now-self.history[0][0]>5:self.history.popleft()
+        if self.graph_overlay is not None:self.graph_overlay.draw(self.history,now)
         g=self.chart; g.delete("all"); gw=max(g.winfo_width(),100); gh=max(g.winfo_height(),80)
         for j in range(5):g.create_line(0,j*(gh-1)/4,gw,j*(gh-1)/4,fill="#30354a")
         for idx,col in [(1,"#fda4af"),(2,"#86efac")]:
