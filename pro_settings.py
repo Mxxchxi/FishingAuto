@@ -1,6 +1,7 @@
 """Fusion Pro: editable settings are a view of the existing validated config."""
 import math
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import ttk, messagebox
 from settings import DEFAULT, RANGES, validate
 
@@ -11,17 +12,17 @@ GROUPS=(
  ("THRESHOLDS",("fish_threshold","bar_threshold","mini_threshold")),
 )
 META={
- "window":("Window Title","Name used to find the game window.","",None,FG),
- "start_key":("Start Key","Blank = cast manually. A-Z, 0-9, SPACE or LMB.","",None,FG),
- "fps":("Target FPS","Target number of detection frames per second.","FPS",1,FG),
- "deadband":("Deadband","Error margin before changing the mouse hold state.","px",1,FG),
- "prediction":("Prediction","Time horizon for predicting relative position error.","s",.01,FG),
- "control_strength":("Control Strength","Gain applied to fish/bar position error; not physical pressure.","x",.05,FG),
- "velocity_smoothing":("Velocity Smoothing","Smooths the relative velocity estimate.","",.01,FG),
- "velocity_limit":("Velocity Limit","Caps the relative velocity used in prediction.","px/s",10,FG),
- "fish_threshold":("Fish Threshold","White component area threshold; 0.75 retains the original 65 px² minimum.","",.01,"#fda4af"),
- "bar_threshold":("Bar Threshold","Combined template score of the top and bottom bar edges.","",.01,"#86efac"),
- "mini_threshold":("Tube Threshold","Template similarity threshold for detecting the minigame.","",.01,"#67e8f9"),
+ "window":("Window Title","ชื่อหน้าต่างที่โปรแกรมใช้ค้นหาเกม","",None,FG),
+ "start_key":("Start Key","ปุ่มเริ่มตกปลา: A-Z, 0-9, SPACE หรือ LMB เว้นว่างเพื่อเริ่มเอง","",None,FG),
+ "fps":("Target FPS","จำนวนเฟรมเป้าหมายสำหรับตรวจจับภาพต่อวินาที","FPS",1,FG),
+ "deadband":("Deadband","ระยะคลาดเคลื่อนที่ยอมรับได้ก่อนเปลี่ยนสถานะการกดเมาส์","px",1,FG),
+ "prediction":("Prediction","ระยะเวลาคาดการณ์ความคลาดเคลื่อนของตำแหน่งสัมพัทธ์ล่วงหน้า","s",.01,FG),
+ "control_strength":("Control Strength","ตัวคูณความไวต่อระยะห่างระหว่างปลากับแถบควบคุม ไม่ใช่แรงกดเมาส์จริง","x",.05,FG),
+ "velocity_smoothing":("Velocity Smoothing","ลดความผันผวนของค่าประมาณความเร็วสัมพัทธ์","",.01,FG),
+ "velocity_limit":("Velocity Limit","จำกัดความเร็วสัมพัทธ์สูงสุดที่ใช้ในการคาดการณ์","px/s",10,FG),
+ "fish_threshold":("Fish Threshold","เกณฑ์พื้นที่วัตถุสีขาวสำหรับตรวจจับปลา ค่า 0.75 ใช้พื้นที่ขั้นต่ำเดิม 65 px²","",.01,"#fda4af"),
+ "bar_threshold":("Bar Threshold","เกณฑ์คะแนนภาพต้นแบบของขอบบนและขอบล่างแถบควบคุมรวมกัน","",.01,"#86efac"),
+ "mini_threshold":("Tube Threshold","เกณฑ์ความคล้ายของภาพต้นแบบสำหรับตรวจจับมินิเกม","",.01,"#67e8f9"),
 }
 KEYS=tuple(k for _,ks in GROUPS for k in ks)
 
@@ -148,7 +149,9 @@ class ProSettings(ttk.Frame):
         self.minus=ttk.Button(fine,text="−",width=3,style="Pro.TButton",command=lambda:self.step_key(self.selected,-1));self.minus.pack(side="left")
         self.plus=ttk.Button(fine,text="+",width=3,style="Pro.TButton",command=lambda:self.step_key(self.selected,1));self.plus.pack(side="right")
         ttk.Label(fine,text="Fine adjustment",style="Muted.TLabel",font=("Segoe UI",9)).pack()
-        self.description=ttk.Label(p,textvariable=self.desc,style="Muted.TLabel",wraplength=240,font=("Segoe UI",9));self.description.pack(fill="x",pady=(4,4))
+        families={f.casefold():f for f in tkfont.families(self)}
+        self.description_font=next((families[f] for f in ("leelawadee ui","tahoma","noto sans thai","segoe ui") if f in families),"TkDefaultFont")
+        self.description=ttk.Label(p,textvariable=self.desc,style="Muted.TLabel",wraplength=240,font=(self.description_font,9));self.description.pack(fill="x",pady=(4,4))
         ttk.Label(p,textvariable=self.range_text,style="Muted.TLabel",font=("Segoe UI",9)).pack(anchor="w")
         ttk.Label(p,textvariable=self.default_text,style="Muted.TLabel",font=("Segoe UI",9)).pack(anchor="w",pady=(0,4))
         self.single_reset=ttk.Button(p,text="Reset Parameter",style="Pro.TButton",command=lambda:self.reset((self.selected,)));self.single_reset.pack(fill="x")

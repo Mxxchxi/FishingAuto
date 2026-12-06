@@ -63,7 +63,7 @@ def save_entered_key(key):
     path=key_path()
     path.write_text(key+"\n",encoding="utf-8")
 
-root=tk.Tk();root.title(f"FishingAuto Admin Key Manager V{VERSION}");root.geometry("1180x650");root.minsize(960,540)
+root=tk.Tk();root.title(f"FishingAuto Admin Key Manager V{VERSION}");root.geometry("1180x720");root.minsize(960,640)
 root.withdraw()
 try:
     password=read_key_file()
@@ -79,20 +79,74 @@ except Exception as e:messagebox.showerror("Login failed",str(e),parent=root);ro
 root.deiconify()
 try:history=load_history()
 except Exception as e:messagebox.showerror("History error","Cannot decrypt local history: "+str(e));root.destroy();raise SystemExit
+BG="#10131f";PANEL="#202438";FG="#e8e9f4";MUTED="#a6acc6";ACC="#a78bfa";ROW="#191d2d"
+COLORS={"Active":"#4ade80","Unused":"#94a3b8","Expired":"#fb923c","Lifetime":"#c4b5fd","Revoked":"#f87171"}
+root.configure(bg=BG);style=ttk.Style(root);style.theme_use("clam")
+style.configure(".",background=BG,foreground=FG,font=("Segoe UI",9))
+style.configure("Card.TFrame",background=PANEL)
+style.configure("Card.TLabel",background=PANEL,foreground=FG)
+style.configure("Muted.TLabel",background=PANEL,foreground=MUTED)
+style.configure("TButton",background="#30354a",foreground=FG,padding=(6,4),bordercolor="#41465a",lightcolor="#41465a",darkcolor="#41465a")
+style.map("TButton",background=[("disabled",PANEL),("active","#514078")],foreground=[("disabled","#858ba2")])
+style.configure("Accent.TButton",background="#6946bd",foreground="white")
+style.configure("Danger.TButton",background="#573044",foreground="#fda4af")
+style.configure("TEntry",fieldbackground=ROW,foreground=FG,insertcolor=FG,padding=3,bordercolor="#41465a",lightcolor="#41465a",darkcolor="#41465a")
+style.configure("TCombobox",fieldbackground=ROW,foreground=FG,arrowcolor=FG,padding=3)
+style.map("TCombobox",fieldbackground=[("readonly",ROW)],foreground=[("readonly",FG)])
+style.configure("Treeview",background=ROW,fieldbackground=ROW,foreground=FG,bordercolor="#41465a",rowheight=max(26,round(28*float(root.tk.call("tk","scaling"))/1.3333)))
+style.configure("Treeview.Heading",background="#30354a",foreground=MUTED,padding=5,font=("Segoe UI",9,"bold"))
+style.map("Treeview",background=[("selected","#514078")],foreground=[("selected","white")])
+style.configure("TScrollbar",background="#41465a",troughcolor=ROW,arrowcolor=FG)
 row_hashes={};cached_rows=[];server_now=None
+connected=False;selected_buttons=[];sort_column=None;sort_reverse=False
+connection_text=tk.StringVar(value="CONNECTING");status_text=tk.StringVar(value="Loading licenses...")
+selection_text=tk.StringVar(value="Select a license");selection_detail=tk.StringVar(value="No selection")
 search=tk.StringVar();status_filter=tk.StringVar(value='All')
 frame=ttk.Frame(root,padding=12);frame.pack(fill="both",expand=True)
-ttk.Label(frame,text="FishingAuto / License Manager",font=("Segoe UI",18,"bold")).pack(anchor="w")
-bar=ttk.Frame(frame);bar.pack(fill="x",pady=10)
+header=ttk.Frame(frame);header.pack(fill="x",pady=(0,6))
+ttk.Label(header,text="FishingAuto Admin",font=("Segoe UI",19,"bold"),foreground=ACC).pack(side="left")
+ttk.Label(header,text=f"  FUSION ADMIN / V{VERSION}",foreground=MUTED).pack(side="left")
+connection_label=ttk.Label(header,textvariable=connection_text,foreground=MUTED,font=("Segoe UI",9,"bold"));connection_label.pack(side="right")
+stats=ttk.Frame(frame);stats.pack(fill="x",pady=(0,6));stat_vars={}
+for i,key in enumerate(("Total",*COLORS)):
+    stats.columnconfigure(i,weight=1,uniform="stats")
+    c=ttk.Frame(stats,style="Card.TFrame",padding=(8,5));c.grid(row=0,column=i,sticky="nsew",padx=2)
+    stat_vars[key]=tk.StringVar(value="—")
+    ttk.Label(c,text=key.upper(),style="Muted.TLabel",font=("Segoe UI",8,"bold")).pack(anchor="w")
+    ttk.Label(c,textvariable=stat_vars[key],style="Card.TLabel",foreground=COLORS.get(key,ACC),font=("Segoe UI",17,"bold")).pack(anchor="w")
+    def click(event,k=key):status_filter.set("All" if k=="Total" else k)
+    c.bind("<Button-1>",click)
+    for child in c.winfo_children():child.bind("<Button-1>",click)
+footer=ttk.Frame(frame);footer.pack(side="bottom",fill="x",pady=(4,0))
+ttk.Label(footer,textvariable=status_text,foreground=MUTED,font=("Segoe UI",8)).pack(side="left")
+ttk.Label(footer,text="Supabase / Admin access",foreground=MUTED,font=("Segoe UI",8)).pack(side="right")
+actions=ttk.Frame(frame,style="Card.TFrame",padding=(8,5));actions.pack(side="bottom",fill="x",pady=(6,0))
+summary=ttk.Frame(actions,style="Card.TFrame");summary.pack(fill="x",pady=(0,3))
+ttk.Label(summary,text="SELECTED LICENSE",style="Muted.TLabel",font=("Segoe UI",8,"bold")).pack(side="left")
+ttk.Label(summary,textvariable=selection_text,style="Card.TLabel",foreground=ACC,font=("Segoe UI",10,"bold")).pack(side="left",padx=8)
+ttk.Label(summary,textvariable=selection_detail,style="Muted.TLabel").pack(side="right")
+action_grid=ttk.Frame(actions,style="Card.TFrame");action_grid.pack(fill="x")
+bar=ttk.Frame(frame,style="Card.TFrame",padding=(8,5));bar.pack(fill="x",pady=(0,6))
+ttk.Label(bar,text="CREATE LICENSE",style="Muted.TLabel",font=("Segoe UI",8,"bold")).pack(side="left",padx=(0,8))
 days=tk.StringVar(value="30");customer_name=tk.StringVar()
-ttk.Label(bar,text="Days or lifetime").pack(side="left");ttk.Entry(bar,textvariable=days,width=12).pack(side="left",padx=5)
-ttk.Label(bar,text="Name").pack(side="left");ttk.Entry(bar,textvariable=customer_name,width=24).pack(side="left",padx=5)
-filters=ttk.Frame(frame);filters.pack(fill="x",pady=(0,6))
-ttk.Label(filters,text="Search Name / ID").pack(side="left");ttk.Entry(filters,textvariable=search,width=28).pack(side="left",padx=6)
+ttk.Label(bar,text="Days or lifetime",style="Card.TLabel").pack(side="left");ttk.Entry(bar,textvariable=days,width=12).pack(side="left",padx=5)
+ttk.Label(bar,text="Name",style="Card.TLabel").pack(side="left");ttk.Entry(bar,textvariable=customer_name,width=20).pack(side="left",fill="x",expand=True,padx=5)
+filters=ttk.Frame(frame,style="Card.TFrame",padding=(8,5));filters.pack(fill="x",pady=(0,4))
+ttk.Label(filters,text="Search Name / ID",style="Muted.TLabel").pack(side="left");ttk.Entry(filters,textvariable=search,width=24).pack(side="left",fill="x",expand=True,padx=6)
 ttk.Combobox(filters,textvariable=status_filter,values=("All","Active","Unused","Expired","Revoked","Lifetime"),state="readonly",width=12).pack(side="left",padx=6)
-tree=ttk.Treeview(frame,columns=("name","state","days","expiry","remaining","device","copy"),show="headings",selectmode="browse")
-for c,w in zip(("name","state","days","expiry","remaining","device","copy"),(160,90,70,190,110,110,100)):tree.heading(c,text=c.title());tree.column(c,width=w)
-tree.pack(fill="both",expand=True)
+record_text=tk.StringVar(value="0 records")
+ttk.Label(filters,textvariable=record_text,style="Muted.TLabel").pack(side="left",padx=4)
+table_frame=ttk.Frame(frame,style="Card.TFrame");table_frame.pack(fill="both",expand=True)
+table_frame.rowconfigure(0,weight=1);table_frame.columnconfigure(0,weight=1)
+COLUMNS=("name","state","days","expiry","remaining","device","copy")
+HEADINGS=("Name","Status","Days","Expiry (ICT)","Remaining","HWID","Copy")
+tree=ttk.Treeview(table_frame,columns=COLUMNS,show="headings",selectmode="browse",height=5)
+for c,label,w,m in zip(COLUMNS,HEADINGS,(175,100,75,185,130,105,100),(100,70,52,145,95,75,75)):
+    tree.heading(c,text=label,command=lambda k=c:sort_by(k));tree.column(c,width=w,minwidth=m,stretch=c in ("name","expiry","remaining"))
+for key,color in COLORS.items():tree.tag_configure(key,foreground=color)
+vscroll=ttk.Scrollbar(table_frame,orient="vertical",command=tree.yview);hscroll=ttk.Scrollbar(table_frame,orient="horizontal",command=tree.xview)
+tree.configure(yscrollcommand=vscroll.set,xscrollcommand=hscroll.set)
+tree.grid(row=0,column=0,sticky="nsew");vscroll.grid(row=0,column=1,sticky="ns");hscroll.grid(row=1,column=0,sticky="ew")
 def parse_time(s):return datetime.fromisoformat(s.replace("Z","+00:00"))
 def fmt(s):return parse_time(s).astimezone(ICT).strftime("%d %b %Y %H:%M ICT") if s else "-"
 def state(x):
@@ -106,36 +160,97 @@ def remaining(x):
     if not x["expires_at"]:return "Unknown"
     sec=max(0,int((parse_time(x["expires_at"])-server_now).total_seconds()))
     return f"{sec//86400}d {sec//3600%24}h {sec//60%60}m"
+def remaining_seconds(x):
+    if x["duration_days"] is None:return float("inf")
+    if not x["activated_at"]:return x["duration_days"]*86400
+    if not x["expires_at"]:return -1
+    return max(0,(parse_time(x["expires_at"])-server_now).total_seconds())
+def sort_key(x,column):
+    if column=="name":return x["note"].casefold()
+    if column=="state":return state(x)
+    if column=="days":return x["duration_days"] if x["duration_days"] is not None else float("inf")
+    if column=="expiry":return parse_time(x["expires_at"]).timestamp() if x["expires_at"] else float("inf") if x["duration_days"] is None else -1
+    if column=="remaining":return remaining_seconds(x)
+    if column=="device":return x["hwid_hash"] or ""
+    if column=="copy":return int(x.get("key_hash") in history)
+    return ""
+def sort_by(column):
+    global sort_column,sort_reverse
+    sort_reverse=not sort_reverse if sort_column==column else False
+    sort_column=column
+    for c,label in zip(COLUMNS,HEADINGS):tree.heading(c,text=label+(" ▼" if sort_reverse else " ▲") if c==column else label)
+    render_rows()
+def selection_changed(*_):
+    sel=tree.selection();x=next((r for r in cached_rows if sel and r["id"]==sel[0]),None)
+    selection_text.set((x["note"] or "(unnamed)")[:32] if x else "Select a license")
+    selection_detail.set(f"{state(x)} / {remaining(x)}" if x else "No selection")
+    for button in selected_buttons:button.state(["!disabled"] if x and connected else ["disabled"])
 def render_rows(*_):
-    sel=tree.selection()
-    tree.delete(*tree.get_children())
+    sel=tree.selection();tree.delete(*tree.get_children())
     q=search.get().strip().casefold()
-    for x in cached_rows:
+    rows=[x for x in cached_rows if (not q or q in (x["note"]+" "+x["id"]).casefold()) and (status_filter.get()=="All" or status_filter.get()==state(x))]
+    if sort_column:rows.sort(key=lambda x:sort_key(x,sort_column),reverse=sort_reverse)
+    for x in rows:
         st=state(x)
-        if q and q not in (x["note"]+" "+x["id"]).casefold():continue
-        if status_filter.get()!="All" and status_filter.get()!=st:continue
-        tree.insert("","end",iid=x["id"],values=(x["note"],st,x["duration_days"] or "Lifetime",fmt(x["expires_at"]),remaining(x),x["hwid_hash"][:12] if x["hwid_hash"] else "-","Ready" if x.get("key_hash") in history else "Import needed"))
+        tree.insert("","end",iid=x["id"],values=(x["note"],st,x["duration_days"] or "Lifetime",fmt(x["expires_at"]),remaining(x),x["hwid_hash"][:12] if x["hwid_hash"] else "Unbound","Ready" if x.get("key_hash") in history else "Import needed"),tags=(st,))
     if sel and tree.exists(sel[0]):tree.selection_set(sel[0])
+    record_text.set(f"{len(rows)} / {len(cached_rows)} records");selection_changed()
+def set_connection(ok):
+    global connected
+    connected=ok
+    connection_text.set("● CONNECTED" if ok else "● CONNECTION ERROR")
+    connection_label.configure(foreground="#4ade80" if ok else "#f87171")
+    for w in (generate_button,import_button):w.state(["!disabled"] if ok else ["disabled"])
+    selection_changed()
 def refresh():
     global server_now
     try:
         r=api("list");server_now=parse_time(r["server_time"]);cached_rows[:]=r["rows"]
         row_hashes.clear()
         for x in cached_rows:row_hashes[x["id"]]=x.get("key_hash","")
-        render_rows()
-    except Exception as e:messagebox.showerror("Error",str(e))
+        counts={k:0 for k in COLORS}
+        for x in cached_rows:counts[state(x)]+=1
+        stat_vars["Total"].set(str(len(cached_rows)))
+        for k,n in counts.items():stat_vars[k].set(str(n))
+        set_connection(True);render_rows()
+        status_text.set("Last refreshed: "+server_now.astimezone(ICT).strftime("%H:%M:%S ICT")+" | Select a row to manage")
+    except Exception as e:
+        set_connection(False);status_text.set("Refresh failed — cached results may be stale")
+        messagebox.showerror("Error",str(e))
 search.trace_add("write",render_rows);status_filter.trace_add("write",render_rows)
+tree.bind("<<TreeviewSelect>>",selection_changed)
 def selected_id():
+    if not connected:return None
     sel=tree.selection()
     if not sel:messagebox.showinfo("License","Select a license first.");return None
     return sel[0]
+def ask_days():
+    win=tk.Toplevel(root);win.title("License duration");win.transient(root);win.resizable(False,False)
+    p=ttk.Frame(win,padding=14);p.pack(fill="both",expand=True)
+    ttk.Label(p,text="Number of days (1–36500)").pack(anchor="w")
+    value=tk.StringVar(value="7");result=[None]
+    entry=ttk.Entry(p,textvariable=value,width=25);entry.pack(fill="x",pady=8)
+    shortcuts=ttk.Frame(p);shortcuts.pack(fill="x")
+    for d in (1,7,15,30):ttk.Button(shortcuts,text=str(d)+"d",command=lambda n=d:value.set(str(n))).pack(side="left",expand=True,fill="x",padx=2)
+    def accept(event=None):
+        try:
+            n=int(value.get())
+            if not 1<=n<=36500:raise ValueError
+        except ValueError:messagebox.showerror("Invalid days","Enter a whole number from 1 to 36500.",parent=win);return
+        result[0]=n;win.destroy()
+    buttons=ttk.Frame(p);buttons.pack(fill="x",pady=(10,0))
+    ttk.Button(buttons,text="Cancel",command=win.destroy).pack(side="right",padx=3)
+    ttk.Button(buttons,text="Preview",style="Accent.TButton",command=accept).pack(side="right")
+    win.bind("<Return>",accept);win.bind("<Escape>",lambda e:win.destroy());win.grab_set();entry.focus_set();entry.selection_range(0,"end")
+    root.wait_window(win)
+    return result[0]
 def adjustment(mode,sign=1):
     if mode not in ("delta","timed","lifetime"):return
     i=selected_id()
     if not i:return
     fields=dict(id=i,mode=mode,days=None)
     if mode in ("delta","timed"):
-        n=simpledialog.askinteger("License duration","Number of days (1–36500)",minvalue=1,maxvalue=36500,parent=root)
+        n=ask_days()
         if n is None:return
         fields["days"]=n*sign
     try:
@@ -192,6 +307,7 @@ def show_key(key):
     ttk.Label(win,textvariable=status).pack(pady=5)
     copy_again()
 def create():
+    if not connected:return
     try:
         d=None if days.get().strip().lower()=="lifetime" else int(days.get())
         if d is not None and not 1<=d<=36500:raise ValueError("Invalid days")
@@ -202,6 +318,7 @@ def create():
         refresh()
     except Exception as e:messagebox.showerror("Error",str(e))
 def copy_selected():
+    if not connected:return
     sel=tree.selection()
     if not sel:messagebox.showinfo("Copy Key","Select a license first.");return
     h=row_hashes.get(sel[0],"")
@@ -211,6 +328,7 @@ def copy_selected():
         return
     show_key(key)
 def import_existing(expected_hash=None):
+    if not connected:return
     key=simpledialog.askstring("Import Existing Key","Paste your original license key",parent=root)
     if not key:return
     key=key.strip().upper()
@@ -219,6 +337,7 @@ def import_existing(expected_hash=None):
     try:remember(key);refresh();show_key(key)
     except Exception as e:messagebox.showerror("Import",str(e))
 def delete_selected():
+    if not connected:return
     sel=tree.selection()
     if not sel:messagebox.showinfo("Delete Key","Select a license first.");return
     license_id=sel[0]
@@ -234,16 +353,29 @@ def delete_selected():
     refresh()
     messagebox.showinfo("Deleted","License permanently deleted and invalidated.")
 def modify(body):
+    if not connected:return
     sel=tree.selection()
     if not sel:return
     if not messagebox.askyesno("Confirm","Apply change to selected license?"):return
     try:api("reset" if "hwid_hash" in body else ("revoke" if body["revoked"] else "enable"),id=sel[0]);refresh()
     except Exception as e:messagebox.showerror("Error",str(e))
-ttk.Button(bar,text="Generate & Copy",command=create).pack(side="left")
-actions=ttk.Frame(frame);actions.pack(fill="x",pady=8)
-for name,fn in [("Refresh",refresh),("Copy Key",copy_selected),("Import Existing Key",import_existing),("Reset HWID",lambda:modify({"hwid_hash":None})),("Revoke",lambda:modify({"revoked":True})),("Enable",lambda:modify({"revoked":False})),("Delete Key",delete_selected)]:ttk.Button(actions,text=name,command=fn).pack(side="left",padx=4)
-adjust=ttk.Frame(frame);adjust.pack(fill="x",pady=(0,8))
-for name,fn in [("+ Add Days",lambda:adjustment("delta",1)),("− Remove Days",lambda:adjustment("delta",-1)),("Edit Name (F2)",edit_name),("Lifetime",lambda:adjustment("lifetime")),("Timed Key",lambda:adjustment("timed")),("Audit History",show_history)]:ttk.Button(adjust,text=name,command=fn).pack(side="left",padx=4)
+generate_button=ttk.Button(bar,text="Generate & Copy",style="Accent.TButton",command=create);generate_button.pack(side="left",padx=(5,0))
+ttk.Button(filters,text="Refresh",command=refresh).pack(side="right")
+ttk.Button(filters,text="Clear",command=lambda:(search.set(""),status_filter.set("All"))).pack(side="right",padx=4)
+groups=(
+ ("GENERAL",(("Edit Name (F2)",edit_name),("Copy Key",copy_selected),("Audit History",show_history))),
+ ("DURATION",(("+ Add Days",lambda:adjustment("delta",1)),("− Remove Days",lambda:adjustment("delta",-1)),("Lifetime",lambda:adjustment("lifetime")),("Timed Key",lambda:adjustment("timed")))),
+ ("SECURITY",(("Reset HWID",lambda:modify({"hwid_hash":None})),("Revoke",lambda:modify({"revoked":True})),("Enable",lambda:modify({"revoked":False})),("Delete Key",delete_selected))),
+)
+for i,(title,items) in enumerate(groups):
+    action_grid.columnconfigure(i,weight=1,uniform="actions")
+    g=ttk.Frame(action_grid,style="Card.TFrame",padding=(3,0));g.grid(row=0,column=i,sticky="nsew")
+    ttk.Label(g,text=title,style="Muted.TLabel",font=("Segoe UI",8,"bold")).grid(row=0,column=0,columnspan=2,sticky="w",pady=(0,2))
+    for j,(label,fn) in enumerate(items):
+        btn=ttk.Button(g,text=label,command=fn,style="Danger.TButton" if label=="Delete Key" else "TButton")
+        btn.grid(row=1+j//2,column=j%2,sticky="ew",padx=2,pady=2);g.columnconfigure(j%2,weight=1);selected_buttons.append(btn)
+    if title=="GENERAL":
+        import_button=ttk.Button(g,text="Import Key",command=import_existing);import_button.grid(row=2,column=1,sticky="ew",padx=2,pady=2)
 def double_click(event):
     row=tree.identify_row(event.y)
     if row:tree.selection_set(row);copy_selected()
