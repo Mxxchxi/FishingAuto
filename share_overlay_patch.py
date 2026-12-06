@@ -14,5 +14,6 @@ def apply(app):
     s=p.read_text(encoding="utf-8")
     s=replace_once(s,"import cv2, numpy as np, mss","import cv2, numpy as np, mss\nfrom desktop_capture import DesktopCapture")
     s=replace_once(s,"with (getattr(mss, 'MSS', None) or mss.mss)() as cap:","with DesktopCapture() as cap:")
+    s=replace_once(s,"from overlay import GameOverlay, captured_overlay","from overlay import captured_overlay\nfrom unified_overlay import UnifiedGameOverlay as GameOverlay")
     # Keep original overlay contamination guard.
     p.write_text(s,encoding="utf-8")

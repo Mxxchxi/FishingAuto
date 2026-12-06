@@ -4,8 +4,8 @@ import ctypes
 from ctypes import wintypes
 import sys
 
-class GraphOverlay:
-    def __init__(self, root):
+class OverlayWindow:
+    def __init__(self, root, transparent=False):
         self.win=tk.Toplevel(root)
         self.visible=False
         self.last_rect=None
@@ -15,9 +15,11 @@ class GraphOverlay:
             self.win.withdraw()
             self.win.overrideredirect(True)
             self.win.attributes("-topmost",True)
-            self.win.attributes("-alpha",0.84)
+            bg="#ff00ff" if transparent else "#151a2b"
+            if transparent:self.win.attributes("-transparentcolor",bg)
+            else:self.win.attributes("-alpha",0.84)
             self.win.geometry("340x150+30+80")
-            self.canvas=tk.Canvas(self.win,bg="#151a2b",highlightthickness=0)
+            self.canvas=tk.Canvas(self.win,bg=bg,highlightthickness=0,borderwidth=0)
             self.canvas.pack(fill="both",expand=True)
             self.win.update_idletasks()
             if sys.platform=="win32":
@@ -54,18 +56,24 @@ class GraphOverlay:
             else:self.win.withdraw()
             self.visible=False
             self.last_rect=None
-    def draw(self,history,now,rect=None):
-        if rect is None:self.hide();return
-        # Top-left safe zone in game client coordinates, outside detector ROIs.
-        w=max(120,min(340,int(rect["width"]*0.30)))
-        h=max(70,min(150,int(rect["height"]*0.18)))
-        pos=(rect["left"]+max(8,int(rect["width"]*.02)),rect["top"]+max(8,int(rect["height"]*.03)),w,h)
+    def show_at(self,pos):
         if not self.visible or pos!=self.last_rect:
             if self.hwnd:
                 if not self.u.SetWindowPos(self.hwnd,wintypes.HWND(-1),*pos,0x10|0x40):raise RuntimeError("Cannot position graph overlay")
             else:
                 self.win.geometry(f"{w}x{h}{pos[0]:+d}{pos[1]:+d}");self.win.deiconify()
             self.visible=True;self.last_rect=pos
+    def destroy(self):
+        self.hide()
+        if self.win.winfo_exists():self.win.destroy()
+
+class GraphOverlay(OverlayWindow):
+    def draw(self,history,now,rect=None):
+        if rect is None:self.hide();return
+        w=max(120,min(340,int(rect["width"]*0.30)))
+        h=max(70,min(150,int(rect["height"]*0.18)))
+        pos=(rect["left"]+max(8,int(rect["width"]*.02)),rect["top"]+max(8,int(rect["height"]*.03)),w,h)
+        self.show_at(pos)
         if now-self.last_draw<0.1:return
         self.last_draw=now
         g=self.canvas;g.delete("all")
@@ -85,6 +93,3 @@ class GraphOverlay:
                 prev=(x,y)
         g.create_text(8,h-5,anchor="sw",text="Fish Y",fill="#fda4af")
         g.create_text(w-8,h-5,anchor="se",text="Bar center Y",fill="#86efac")
-    def destroy(self):
-        self.hide()
-        if self.win.winfo_exists():self.win.destroy()
