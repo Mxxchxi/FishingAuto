@@ -1,0 +1,25 @@
+name: Import pinned base source
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['recover_base_source.py']
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python recover_base_source.py
+      - name: Commit public base source
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add base_source
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Vendor verified public V1.8 source baseline'
+          git push origin HEAD:main
