@@ -4,12 +4,18 @@ from tkinter import ttk, messagebox
 from collections import deque
 import json, queue, time, os, pathlib
 from graph_overlay import GraphOverlay
+from unified_overlay import UnifiedGameOverlay
+from independent_overlay import live_sample, render_game
 from settings import DEFAULT, RANGES, ADVANCED
 from release_version import VERSION
 BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
 def install(App, root_path):
     original_poll=App.poll
     original_toggle=App.toggle
+    original_overlay_error=App.overlay_error
+    def overlay_error(self,msg):
+        self.game_overlay_error=str(msg)
+        original_overlay_error(self,msg)
     def start(self):
         if getattr(self,'starting',False) or (self.worker and self.worker.is_alive()):return
         self.starting=True
@@ -35,6 +41,8 @@ def install(App, root_path):
         self.display_graph=tk.BooleanVar(value=graph_enabled if isinstance(graph_enabled,bool) else False)
         self.graph_overlay=None
         self.last_overlay_enabled=None
+        self.last_game_overlay_state=None
+        self.game_overlay_error=''
         self.advanced=None; self.overlay=None; self.overlay_failed=False
         self.vars={k:(tk.BooleanVar(value=self.cfg[k]) if isinstance(v,bool) else tk.StringVar(value=str(self.cfg[k]))) for k,v in DEFAULT.items()}
         self.vars["dry_run"].set(False)
@@ -150,9 +158,15 @@ def install(App, root_path):
             except OSError as exc:
                 messagebox.showwarning("Graph settings","Could not save graph preference: "+str(exc),parent=self.root)
     def render(self):
-        e=self.engine; sample=e.latest if e and self.worker and self.worker.is_alive() and not e.stop.is_set() else None
+        from main import U
         now=time.monotonic()
-        if sample and now-sample[4]>.4:sample=None
+        sample,reason=live_sample(self.engine,self.worker,U.GetForegroundWindow,now)
+        render_game(self,sample,reason,lambda:UnifiedGameOverlay(self.root,U))
+        if sample:
+            _,_,result,action,_=sample
+            fish=result["fish"];bar=result["bar"]
+            self.detection.set(f"Fish: {fish} | Bar: {bar} | {result['state'].upper()} | {action}")
+        else:self.detection.set("Fish: -- | Bar: -- | "+reason)
         c=self.tube; c.delete("all"); w=max(c.winfo_width(),100); h=max(c.winfo_height(),100); x=w/2
         c.create_rectangle(x-23,12,x+23,h-12,outline="#67e8f9",fill="#193b50",width=2)
         def y(v):return 12+(max(265,min(805,v))-265)/540*(h-24)
@@ -168,8 +182,7 @@ def install(App, root_path):
         while self.history and now-self.history[0][0]>5:self.history.popleft()
         if self.graph_overlay is not None:
             try:
-                from main import U
-                rect=sample[1] if sample and U.GetForegroundWindow()==sample[0] else None
+                rect=sample[1] if sample else None
                 self.graph_overlay.draw(self.history,now,rect)
             except Exception as exc:
                 self.graph_overlay.destroy();self.graph_overlay=None
@@ -195,6 +208,9 @@ def install(App, root_path):
         original_poll(self)
         self.render()
         self.start_button.configure(state='disabled' if getattr(self,'starting',False) or (self.worker and self.worker.is_alive()) else 'normal')
+    # The legacy poll still handles hotkeys, events and errors; both overlays render from one snapshot.
+    App.update_overlay=lambda self:None
+    App.overlay_error=overlay_error
     App.start_live=start
     App.toggle=start
     App.__init__=init

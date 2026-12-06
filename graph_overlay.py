@@ -16,6 +16,7 @@ class OverlayWindow:
             self.win.overrideredirect(True)
             self.win.attributes("-topmost",True)
             bg="#ff00ff" if transparent else "#151a2b"
+            self.win.configure(bg=bg)
             if transparent:self.win.attributes("-transparentcolor",bg)
             else:self.win.attributes("-alpha",0.84)
             self.win.geometry("340x150+30+80")
@@ -44,6 +45,11 @@ class OverlayWindow:
                 self.u=u;self.hwnd=hwnd
                 self.win.deiconify();self.win.update_idletasks()
                 u.ShowWindow(hwnd,0)
+                if transparent:
+                    u.SetLayeredWindowAttributes.argtypes=[wintypes.HWND,wintypes.DWORD,wintypes.BYTE,wintypes.DWORD]
+                    u.SetLayeredWindowAttributes.restype=wintypes.BOOL
+                    if not u.SetLayeredWindowAttributes(hwnd,0x00ff00ff,255,1):
+                        raise ctypes.WinError(ctypes.get_last_error())
                 if u.GetWindowLongW(hwnd,-20)&(0x20|0x80000|0x08000000|0x80)!=(0x20|0x80000|0x08000000|0x80):
                     raise RuntimeError("Graph click-through styles lost on mapping.")
             else: self.win.withdraw()
@@ -61,7 +67,7 @@ class OverlayWindow:
             if self.hwnd:
                 if not self.u.SetWindowPos(self.hwnd,wintypes.HWND(-1),*pos,0x10|0x40):raise RuntimeError("Cannot position graph overlay")
             else:
-                self.win.geometry(f"{w}x{h}{pos[0]:+d}{pos[1]:+d}");self.win.deiconify()
+                self.win.geometry(f"{pos[2]}x{pos[3]}{pos[0]:+d}{pos[1]:+d}");self.win.deiconify()
             self.visible=True;self.last_rect=pos
     def destroy(self):
         self.hide()

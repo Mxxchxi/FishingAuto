@@ -18,4 +18,5 @@ class UnifiedGameOverlay(OverlayWindow):
         if opts["overlay_status"]:
             x,y,_,_=g["tube"]
             c.create_text(x,y-12,text=f"Fish: {'OK' if g['fish'] else '--'} | Bar: {'OK' if g['bar'] else '--'} | {action}",anchor="sw",fill="white",font=("Segoe UI",10,"bold"))
-        self.show_at(tuple(rect[k] for k in ("left","top","width","height")))
+        self.show_at(tuple(int(rect[k]) for k in ("left","top","width","height")))
+        return len(c.find_all())

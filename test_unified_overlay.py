@@ -6,7 +6,7 @@ from graph_overlay import OverlayWindow, GraphOverlay
 class UnifiedOverlayTests(unittest.TestCase):
     def setUp(self):
         self.o=UnifiedGameOverlay.__new__(UnifiedGameOverlay)
-        self.o.canvas=Mock();self.o.show_at=Mock();self.o.hide=Mock()
+        self.o.canvas=Mock();self.o.canvas.find_all.return_value=(1,2,3,4,5);self.o.show_at=Mock();self.o.hide=Mock()
         self.rect=dict(left=-100,top=40,width=1920,height=1080)
         self.r=dict(state="mini",fish=480,bar=(430,530))
         self.opts={k:True for k in ("show_overlay","overlay_tube","overlay_bar","overlay_deadband","overlay_fish","overlay_status")}
