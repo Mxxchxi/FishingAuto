@@ -1,4 +1,5 @@
 import pathlib, zipfile, hashlib, urllib.request, tempfile, shutil, subprocess, sys
+from share_overlay_patch import apply as apply_share_overlay
 root=pathlib.Path(__file__).resolve().parent
 out=root/'dist';out.mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory() as tmp:
@@ -7,6 +8,7 @@ with tempfile.TemporaryDirectory() as tmp:
  assert hashlib.sha256(zpath.read_bytes()).hexdigest()=='3b2af43361b1cf1ca280586de84e073307377c9f8f140efb6d9da840ac558dcc'
  with zipfile.ZipFile(zpath) as z:z.extractall(p)
  app=p/'FishingAuto'
+ apply_share_overlay(app)
  for name in ('license_client.py','hybrid_ui.py','release_version.py','test_start_regression.py','graph_overlay.py'):shutil.copyfile(root/name,app/name)
  m=app/'main.py';s=m.read_text(encoding='utf-8');old="if __name__=='__main__':App().root.mainloop()"
  assert s.count(old)==1

@@ -7,6 +7,10 @@ import sys
 class GraphOverlay:
     def __init__(self, root):
         self.win=tk.Toplevel(root)
+        self.visible=False
+        self.last_rect=None
+        self.last_draw=0.0
+        self.hwnd=None
         try:
             self.win.withdraw()
             self.win.overrideredirect(True)
@@ -20,6 +24,8 @@ class GraphOverlay:
                 u=ctypes.WinDLL("user32",use_last_error=True)
                 u.GetAncestor.argtypes=[wintypes.HWND,wintypes.UINT];u.GetAncestor.restype=wintypes.HWND
                 hwnd=u.GetAncestor(self.win.winfo_id(),2)
+                frame=self.win.wm_frame()
+                if frame:hwnd=int(str(frame),0)
                 if not hwnd:raise RuntimeError("Graph overlay window unavailable")
                 u.GetWindowLongW.argtypes=[wintypes.HWND,ctypes.c_int];u.GetWindowLongW.restype=ctypes.c_long
                 u.SetWindowLongW.argtypes=[wintypes.HWND,ctypes.c_int,ctypes.c_long];u.SetWindowLongW.restype=ctypes.c_long
@@ -27,19 +33,43 @@ class GraphOverlay:
                 ctypes.set_last_error(0)
                 result=u.SetWindowLongW(hwnd,-20,style|0x20|0x80000|0x08000000|0x80)
                 if result==0 and ctypes.get_last_error():raise ctypes.WinError(ctypes.get_last_error())
-                # Exclude overlay from supported Windows screen-capture APIs.
+                # Normal display affinity: allow desktop screen sharing.
                 u.SetWindowDisplayAffinity.argtypes=[wintypes.HWND,wintypes.DWORD];u.SetWindowDisplayAffinity.restype=wintypes.BOOL
-                if not u.SetWindowDisplayAffinity(hwnd,0x11):
-                    raise RuntimeError("Windows could not exclude the graph from screen capture.")
-                u.ShowWindow.argtypes=[wintypes.HWND,ctypes.c_int]
-                u.ShowWindow(hwnd,4)
-            else: self.win.deiconify()
+                u.SetWindowDisplayAffinity(hwnd,0)
+                u.SetWindowPos.argtypes=[wintypes.HWND,wintypes.HWND,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,wintypes.UINT]
+                u.SetWindowPos.restype=wintypes.BOOL
+                u.ShowWindow.argtypes=[wintypes.HWND,ctypes.c_int];u.ShowWindow.restype=wintypes.BOOL
+                self.u=u;self.hwnd=hwnd
+                self.win.deiconify();self.win.update_idletasks()
+                u.ShowWindow(hwnd,0)
+                if u.GetWindowLongW(hwnd,-20)&(0x20|0x80000|0x08000000|0x80)!=(0x20|0x80000|0x08000000|0x80):
+                    raise RuntimeError("Graph click-through styles lost on mapping.")
+            else: self.win.withdraw()
         except Exception:
             self.win.destroy()
             raise
-    def draw(self,history,now):
+    def hide(self):
+        if self.visible:
+            if self.hwnd:self.u.ShowWindow(self.hwnd,0)
+            else:self.win.withdraw()
+            self.visible=False
+            self.last_rect=None
+    def draw(self,history,now,rect=None):
+        if rect is None:self.hide();return
+        # Top-left safe zone in game client coordinates, outside detector ROIs.
+        w=max(120,min(340,int(rect["width"]*0.30)))
+        h=max(70,min(150,int(rect["height"]*0.18)))
+        pos=(rect["left"]+max(8,int(rect["width"]*.02)),rect["top"]+max(8,int(rect["height"]*.03)),w,h)
+        if not self.visible or pos!=self.last_rect:
+            if self.hwnd:
+                if not self.u.SetWindowPos(self.hwnd,wintypes.HWND(-1),*pos,0x10|0x40):raise RuntimeError("Cannot position graph overlay")
+            else:
+                self.win.geometry(f"{w}x{h}{pos[0]:+d}{pos[1]:+d}");self.win.deiconify()
+            self.visible=True;self.last_rect=pos
+        if now-self.last_draw<0.1:return
+        self.last_draw=now
         g=self.canvas;g.delete("all")
-        w=max(g.winfo_width(),340);h=max(g.winfo_height(),150)
+        w=max(g.winfo_width(),120);h=max(g.winfo_height(),70)
         g.create_text(8,8,anchor="nw",text="POSITION / LAST 5s",fill="#e8e9f4")
         g.create_text(w-8,8,anchor="ne",text="Fish / Bar",fill="#a6acc6")
         for j in range(5):
@@ -56,4 +86,5 @@ class GraphOverlay:
         g.create_text(8,h-5,anchor="sw",text="Fish Y",fill="#fda4af")
         g.create_text(w-8,h-5,anchor="se",text="Bar center Y",fill="#86efac")
     def destroy(self):
+        self.hide()
         if self.win.winfo_exists():self.win.destroy()

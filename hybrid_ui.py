@@ -165,7 +165,16 @@ def install(App, root_path):
             c.create_text(x,h/2,text="WAITING",fill=MUTED)
             if self.history and self.history[-1][1:]!=(None,None):self.history.append((now,None,None))
         while self.history and now-self.history[0][0]>5:self.history.popleft()
-        if self.graph_overlay is not None:self.graph_overlay.draw(self.history,now)
+        if self.graph_overlay is not None:
+            try:
+                from main import U
+                rect=sample[1] if sample and U.GetForegroundWindow()==sample[0] else None
+                self.graph_overlay.draw(self.history,now,rect)
+            except Exception as exc:
+                self.graph_overlay.destroy();self.graph_overlay=None
+                self.display_graph.set(False)
+                self.write("GRAPH OVERLAY ERROR: "+str(exc))
+                self.apply_graph_display()
         g=self.chart; g.delete("all"); gw=max(g.winfo_width(),100); gh=max(g.winfo_height(),80)
         for j in range(5):g.create_line(0,j*(gh-1)/4,gw,j*(gh-1)/4,fill="#30354a")
         for idx,col in [(1,"#fda4af"),(2,"#86efac")]:
