@@ -10,6 +10,7 @@ from settings import DEFAULT, RANGES, ADVANCED
 from release_version import VERSION
 from approved_defaults import HIDDEN
 from session_metrics import format_metrics
+from overlay_preview import OverlayPreview
 BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
 def install(App, root_path):
     original_poll=App.poll
@@ -25,6 +26,8 @@ def install(App, root_path):
             if self.test_overlay_window is not None:
                 self.test_overlay_window.destroy();self.test_overlay_window=None
             self.test_until=0.0
+            self.test_button.configure(text="Test Overlay")
+            self.preview.set_frame(None)
             self.vars['dry_run'].set(False)
             self.cfg['dry_run']=False
             # Original toggle validates and saves once, then creates and starts Engine.
@@ -77,8 +80,11 @@ def install(App, root_path):
         style.configure("TCombobox",fieldbackground="#30354a",foreground=FG)
         style.map("TCombobox",fieldbackground=[("readonly","#30354a")],foreground=[("readonly",FG)])
         style.configure("TCheckbutton",background=PANEL,foreground=FG)
-        style.configure("TNotebook",background=BG,borderwidth=0)
-        style.configure("TNotebook.Tab",background="#252a3c",padding=(16,9))
+        style.configure("TNotebook",background=BG,borderwidth=0,bordercolor="#30354a",lightcolor=BG,darkcolor=BG)
+        style.configure("TNotebook.Tab",background="#252a3c",padding=(14,8),width=12,bordercolor="#30354a",lightcolor="#30354a",darkcolor="#30354a")
+        style.configure("Overlay.TCheckbutton",background=PANEL,foreground=FG,indicatorbackground="#151a2b",indicatorforeground=ACC,bordercolor="#41465a",lightcolor=PANEL,darkcolor=PANEL,padding=1)
+        style.map("Overlay.TCheckbutton",background=[("active",PANEL)],foreground=[("disabled","#72788e"),("!disabled",FG)],indicatorbackground=[("selected","#6946bd"),("!selected","#151a2b")])
+        style.configure("Overlay.Horizontal.TScale",background=PANEL,troughcolor="#151a2b",bordercolor=PANEL,lightcolor="#514078",darkcolor="#514078")
         style.map("TNotebook.Tab",background=[("selected","#514078")],foreground=[("selected","white")])
         outer=ttk.Frame(self.root,padding=14); outer.pack(fill="both",expand=True)
         head=ttk.Frame(outer); head.pack(fill="x")
@@ -147,7 +153,7 @@ def install(App, root_path):
                     lo,hi=RANGES[k]; ttk.Label(p,text=f"{lo} – {hi}",foreground=MUTED).grid(row=i,column=2,padx=10)
             return p
         section("General",[("window","Window title contains"),("start_key","Start key (blank = manual)"),("minigame_control","Minigame input (hook LMB)"),("restart_delay","Restart delay (sec)"),("timeout","Timeout (sec)"),("fps","Target FPS")])
-        section("Control",[("deadband","Deadband (px)"),("prediction","Prediction (sec)")]+ADVANCED[:6])
+        section("Control",[("deadband","Deadband (px)"),("prediction","Prediction (sec)"),("control_strength","Control Strength")]+ADVANCED[:6])
         section("Thresholds",[("fish_threshold","Fish Threshold"),("bar_threshold","Bar Threshold"),("mini_threshold","Tube Threshold")])
         ttk.Label(body,text="Stop before tuning. Fish: component area; Bar: combined score; Tube: template score.",foreground=MUTED).pack(anchor="w",pady=6)
         ttk.Button(body,text="Restore advanced defaults",command=self.reset_advanced).pack(anchor="w")
@@ -156,21 +162,45 @@ def install(App, root_path):
         self.history=deque(maxlen=180); self.last_stamp=None
         ttk.Label(graph,text="Pink: fish Y     Green: bar center Y",style="Muted.TLabel").pack(anchor="w")
         self.apply_graph_display(persist=False)
-        opts=card(vision,"OVERLAY SETTINGS"); opts.pack(fill="x")
-        for i,(k,label) in enumerate([("show_overlay","Show overlay"),("overlay_tube","Tube"),("overlay_bar","Control bar"),("overlay_fish","Fish marker"),("overlay_deadband","Deadband"),("overlay_status","Status text")]):
-            ttk.Checkbutton(opts,text=label,variable=self.vars[k]).pack(side="left",padx=4)
-        combined=card(vision,"GRAPH & STATISTICS");combined.pack(fill="x",pady=8)
-        ttk.Checkbutton(combined,text="Display Graph",variable=self.display_graph,command=self.apply_graph_display).pack(anchor="w")
-        ttk.Checkbutton(combined,text="Display Statistics",variable=self.display_statistics,command=self.apply_graph_display).pack(anchor="w")
-        ttk.Label(combined,text="Overlay Position",style="Card.TLabel").pack(anchor="w")
-        position=ttk.Combobox(combined,textvariable=self.overlay_position,values=("Top Left","Top Right","Bottom Left","Bottom Right"),state="readonly")
-        position.pack(anchor="w");position.bind("<<ComboboxSelected>>",lambda e:self.apply_graph_display())
-        ttk.Label(combined,text="Opacity (20–100%)",style="Card.TLabel").pack(anchor="w")
-        ttk.Scale(combined,from_=20,to=100,variable=self.overlay_opacity,command=lambda v:self.apply_graph_display()).pack(fill="x")
-        ttk.Button(vision,text="Test Overlay",command=self.test_overlay).pack(anchor="w",pady=6)
-        ttk.Label(vision,textvariable=self.detection,wraplength=800).pack(anchor="w",pady=6)
-        ttk.Label(vision,textvariable=self.overlay_state).pack(anchor="w")
-        self.preview=ttk.Label(vision,text="Debug preview appears when FiveM is focused"); self.preview.pack(pady=8)
+        self.overlay_page=vision
+        controls=ttk.Frame(vision);controls.pack(fill="x")
+        controls.columnconfigure(0,weight=1,uniform="overlay");controls.columnconfigure(1,weight=1,uniform="overlay")
+        opts=card(controls,"GAME OVERLAY");opts.grid(row=0,column=0,sticky="nsew",padx=(0,4));self.game_overlay_card=opts
+        ttk.Separator(opts).pack(fill="x",pady=(0,4))
+        ttk.Checkbutton(opts,text="Enable Game Overlay",variable=self.vars["show_overlay"],style="Overlay.TCheckbutton").pack(anchor="w")
+        self.overlay_checks=[]
+        for k,label in [("overlay_tube","Tube"),("overlay_bar","Control Bar"),("overlay_fish","Fish Marker"),("overlay_deadband","Deadband"),("overlay_status","Status Text")]:
+            cb=ttk.Checkbutton(opts,text=label,variable=self.vars[k],style="Overlay.TCheckbutton");cb.pack(anchor="w",padx=12);self.overlay_checks.append(cb)
+        def enable_checks(*_):
+            for cb in self.overlay_checks:cb.state(["!disabled"] if self.vars["show_overlay"].get() else ["disabled"])
+        self.vars["show_overlay"].trace_add("write",enable_checks);enable_checks()
+        self.test_button=ttk.Button(opts,text="Test Overlay",command=self.test_overlay);self.test_button.pack(fill="x",pady=(6,0))
+        combined=card(controls,"GRAPH & STATISTICS");combined.grid(row=0,column=1,sticky="nsew",padx=(4,0));self.telemetry_card=combined
+        ttk.Separator(combined).pack(fill="x",pady=(0,4))
+        ttk.Checkbutton(combined,text="Display Graph",variable=self.display_graph,command=self.apply_graph_display,style="Overlay.TCheckbutton").pack(anchor="w")
+        ttk.Checkbutton(combined,text="Display Statistics",variable=self.display_statistics,command=self.apply_graph_display,style="Overlay.TCheckbutton").pack(anchor="w")
+        ttk.Label(combined,text="OVERLAY POSITION",style="Muted.TLabel").pack(anchor="w",pady=(4,2))
+        corners=ttk.Frame(combined,style="Card.TFrame");corners.pack(fill="x")
+        self.corner_buttons={}
+        for i,p in enumerate(("Top Left","Top Right","Bottom Left","Bottom Right")):
+            rb=tk.Radiobutton(corners,text=p,variable=self.overlay_position,value=p,indicatoron=False,bg="#151a2b",fg=FG,selectcolor="#514078",activebackground="#514078",activeforeground=FG,relief="flat",borderwidth=0,highlightthickness=0,pady=4,command=self.apply_graph_display)
+            rb.grid(row=i//2,column=i%2,sticky="ew",padx=2,pady=2);corners.columnconfigure(i%2,weight=1);self.corner_buttons[p]=rb
+        opacity_row=ttk.Frame(combined,style="Card.TFrame");opacity_row.pack(fill="x",pady=(4,0))
+        ttk.Label(opacity_row,text="OPACITY (20–100%)",style="Muted.TLabel").pack(side="left")
+        self.opacity_text=tk.StringVar(value=f"{self.overlay_opacity.get()}%")
+        ttk.Label(opacity_row,textvariable=self.opacity_text,style="Card.TLabel").pack(side="right")
+        self.overlay_opacity.trace_add("write",lambda *_:self.opacity_text.set(f"{self.overlay_opacity.get()}%"))
+        self.opacity_scale=ttk.Scale(combined,from_=20,to=100,variable=self.overlay_opacity,style="Overlay.Horizontal.TScale",command=lambda v:self.apply_graph_display())
+        self.opacity_scale.pack(fill="x",pady=(2,0))
+        preview_card=ttk.Frame(vision,style="Card.TFrame",padding=8);preview_card.pack(fill="both",expand=True,pady=(8,0))
+        preview_head=ttk.Frame(preview_card,style="Card.TFrame");preview_head.pack(fill="x")
+        ttk.Label(preview_head,text="OVERLAY PREVIEW",style="Muted.TLabel",font=("Segoe UI",10,"bold")).pack(side="left")
+        self.preview_mode=tk.StringVar(value="SIMULATION / 1920 × 1080")
+        ttk.Label(preview_head,textvariable=self.preview_mode,style="Muted.TLabel").pack(side="right")
+        foot=ttk.Frame(preview_card,style="Card.TFrame");foot.pack(side="bottom",fill="x",pady=(4,0))
+        ttk.Label(foot,textvariable=self.overlay_state,style="Muted.TLabel").pack(side="left")
+        ttk.Label(foot,textvariable=self.detection,style="Muted.TLabel").pack(side="right")
+        self.preview=OverlayPreview(preview_card,self,self.preview_mode);self.preview.pack(fill="both",expand=True,pady=(4,0))
         self.log=tk.Text(logs,bg="#151a2b",fg=FG,insertbackground=FG,wrap="word",height=12); self.log.pack(fill="both",expand=True)
         self.old={121:False}; self.root.after(40,self.poll); self.root.protocol("WM_DELETE_WINDOW",self.close)
     def apply_graph_display(self,persist=True):
@@ -194,22 +224,27 @@ def install(App, root_path):
     def test_overlay(self):
         if self.worker and self.worker.is_alive():
             self.write("TEST OVERLAY: Stop engine first");return
-        if self.test_overlay_window is not None:self.test_overlay_window.destroy()
+        if self.test_overlay_window is not None:
+            self.test_overlay_window.destroy();self.test_overlay_window=None;self.test_until=0;self.test_button.configure(text="Test Overlay");return
         self.test_overlay_window=UnifiedGameOverlay(self.root,None)
         self.test_until=time.monotonic()+5
+        self.test_button.configure(text="Stop Test")
         self.write("TEST OVERLAY: sample only, no engine input")
         try:
-            self.test_overlay_window.draw(dict(left=self.root.winfo_rootx(),top=self.root.winfo_rooty(),width=self.root.winfo_width(),height=self.root.winfo_height()),dict(state="mini",fish=480,bar=(430,530)),5,"TEST",dict(show_overlay=True,overlay_tube=True,overlay_bar=True,overlay_fish=True,overlay_deadband=True,overlay_status=True))
+            self.test_overlay_window.draw(dict(left=self.root.winfo_rootx(),top=self.root.winfo_rooty(),width=self.root.winfo_width(),height=self.root.winfo_height()),dict(state="mini",fish=480,bar=(430,530)),5,"TEST",{k:self.vars[k].get() for k in ("show_overlay","overlay_tube","overlay_bar","overlay_fish","overlay_deadband","overlay_status")})
         except Exception as exc:
             self.test_overlay_window.destroy();self.test_overlay_window=None
+            self.test_button.configure(text="Test Overlay")
             self.write("TEST OVERLAY ERROR: "+str(exc))
     def render(self):
         from main import U
         now=time.monotonic()
         if self.test_overlay_window is not None and now>=self.test_until:
             self.test_overlay_window.destroy();self.test_overlay_window=None
+            self.test_button.configure(text="Test Overlay")
             self.write("TEST OVERLAY: ended")
         sample,reason=live_sample(self.engine,self.worker,U.GetForegroundWindow,now)
+        if sample is None:self.preview.set_frame(None)
         render_game(self,sample,reason,lambda:UnifiedGameOverlay(self.root,U))
         if sample:
             _,_,result,action,_=sample

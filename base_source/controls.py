@@ -62,3 +62,8 @@ class BiteGate:
     def claim(self):
         if self.sent:return False
         self.sent=True;return True
+
+
+def control_hold(error, velocity, prediction, deadband, strength, previously_held):
+    predicted=error*strength+prediction*velocity
+    return predicted>deadband or (previously_held and predicted>-deadband)

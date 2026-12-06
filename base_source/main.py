@@ -9,7 +9,7 @@ import cv2, numpy as np, mss
 from PIL import Image, ImageTk
 from detector import Detector
 from overlay import GameOverlay, captured_overlay
-from controls import Keys, BiteGate, INPUT
+from controls import Keys, BiteGate, INPUT, control_hold
 
 ROOT=Path(__file__).parent
 from settings import DEFAULT, RANGES, ADVANCED, validate
@@ -101,8 +101,8 @@ class Engine:
                             if prev is not None:
                                 dt=max(min(.015,.5/cfg['fps']),now-prev[0]); raw=((mid-fish)-prev[1])/dt;alpha=cfg['velocity_smoothing'];limit=cfg['velocity_limit'];vel=alpha*vel+(1-alpha)*max(-limit,min(limit,raw))
                             else:vel=0.
-                            prev=(now,err); predicted=err+cfg['prediction']*vel
-                            on=predicted>cfg['deadband'] or (desired_hold and predicted>-cfg['deadband'])
+                            prev=(now,err)
+                            on=control_hold(err,vel,cfg['prediction'],cfg['deadband'],cfg['control_strength'],desired_hold)
                             desired_hold=on; action=f'hold {control}' if on else f'release {control}'
                             if not dry and not self.stop.is_set() and U.GetForegroundWindow()==h:self.keys.hold(on)
                             else:self.keys.release()
@@ -256,7 +256,7 @@ class App:
                 elif k=='log':self.write(v)
                 elif k=='error':self.write('ERROR: '+v);self.status.set('ERROR: '+v)
                 elif k=='preview':
-                    self.photo=ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(v,cv2.COLOR_BGR2RGB)));self.preview.configure(image=self.photo)
+                    self.preview.set_frame(Image.fromarray(cv2.cvtColor(v,cv2.COLOR_BGR2RGB)))
                 elif k=='overlay_error':self.overlay_error(v)
                 elif k=='done':
                     if not self.status.get().startswith('ERROR:'):self.status.set('STOPPED')
