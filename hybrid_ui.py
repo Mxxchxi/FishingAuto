@@ -8,16 +8,19 @@ from release_version import VERSION
 BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
 def install(App, root_path):
     original_poll=App.poll
-    original_start=App.start_live
+    original_toggle=App.toggle
     def start(self):
         if getattr(self,'starting',False) or (self.worker and self.worker.is_alive()):return
         self.starting=True
         try:
             self.vars['dry_run'].set(False)
             self.cfg['dry_run']=False
-            # Persist current settings via the original save path before starting.
-            self.save()
-            original_start(self)
+            # Original toggle validates and saves once, then creates and starts Engine.
+            original_toggle(self)
+        except Exception as exc:
+            self.write("START ERROR: "+str(exc))
+            self.status.set("ERROR: "+str(exc))
+            messagebox.showerror("Start failed",str(exc),parent=self.root)
         finally:self.starting=False
     def init(self):
         self.root=tk.Tk(); self.root.title(f"FishingAuto V{VERSION} | Aurora Tuning Studio")

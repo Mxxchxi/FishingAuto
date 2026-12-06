@@ -7,7 +7,7 @@ with tempfile.TemporaryDirectory() as tmp:
  assert hashlib.sha256(zpath.read_bytes()).hexdigest()=='3b2af43361b1cf1ca280586de84e073307377c9f8f140efb6d9da840ac558dcc'
  with zipfile.ZipFile(zpath) as z:z.extractall(p)
  app=p/'FishingAuto'
- for name in ('license_client.py','hybrid_ui.py','release_version.py'):shutil.copyfile(root/name,app/name)
+ for name in ('license_client.py','hybrid_ui.py','release_version.py','test_start_regression.py'):shutil.copyfile(root/name,app/name)
  m=app/'main.py';s=m.read_text(encoding='utf-8');old="if __name__=='__main__':App().root.mainloop()"
  assert s.count(old)==1
  m.write_text(s.replace(old,"if __name__=='__main__':\n    from license_client import launch\n    launch(App)"),encoding='utf-8')
