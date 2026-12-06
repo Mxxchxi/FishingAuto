@@ -28,7 +28,6 @@ class StartRegression(unittest.TestCase):
             a.toggle()
             ctor.assert_called_once()
             worker.start.assert_called_once()
-            a.stop()
             engine.stop.set.assert_called_once()
     def test_save_failure_does_not_start(self):
         a=self.app

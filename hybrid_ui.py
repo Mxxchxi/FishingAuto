@@ -9,6 +9,7 @@ from independent_overlay import live_sample, render_game
 from settings import DEFAULT, RANGES, ADVANCED
 from release_version import VERSION
 from approved_defaults import HIDDEN
+from session_metrics import format_metrics
 BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
 def install(App, root_path):
     original_poll=App.poll
@@ -33,16 +34,26 @@ def install(App, root_path):
             self.status.set("ERROR: "+str(exc))
             messagebox.showerror("Start failed",str(exc),parent=self.root)
         finally:self.starting=False
+    def toggle(self):
+        if self.worker and self.worker.is_alive():
+            self.stop();return
+        start(self)
     def init(self):
-        self.root=tk.Tk(); self.root.title(f"FishingAuto V{VERSION} | Aurora Tuning Studio")
+        self.root=tk.Tk(); self.root.title(f"FishingAuto V{VERSION} | FishFisfSnakeSnake Studio")
         self.root.geometry("1060x760"); self.root.minsize(920,740); self.root.configure(bg=BG)
         self.q=queue.Queue(); self.engine=None; self.worker=None; self.cfg=DEFAULT.copy()
         try: self.cfg.update(json.loads((root_path/"config.json").read_text()))
         except (OSError,ValueError): pass
         self.graph_path=pathlib.Path(os.environ.get("LOCALAPPDATA",str(root_path)))/"FishingAuto"/"graph_settings.json"
-        try: graph_enabled=json.loads(self.graph_path.read_text(encoding="utf-8")).get("display_graph",True)
-        except (OSError,ValueError,AttributeError): graph_enabled=True
-        self.display_graph=tk.BooleanVar(value=graph_enabled if isinstance(graph_enabled,bool) else True)
+        try: prefs=json.loads(self.graph_path.read_text(encoding="utf-8"))
+        except (OSError,ValueError): prefs={}
+        if not isinstance(prefs,dict):prefs={}
+        self.display_graph=tk.BooleanVar(value=prefs.get("display_graph",True) is not False)
+        self.display_statistics=tk.BooleanVar(value=prefs.get("display_statistics",True) is not False)
+        position=prefs.get("position","Top Right")
+        self.overlay_position=tk.StringVar(value=position if position in ("Top Left","Top Right","Bottom Left","Bottom Right") else "Top Right")
+        opacity=prefs.get("opacity",85)
+        self.overlay_opacity=tk.IntVar(value=opacity if type(opacity) is int and 20<=opacity<=100 else 85)
         self.graph_overlay=None
         self.last_overlay_enabled=None
         self.last_game_overlay_state=None
@@ -72,34 +83,34 @@ def install(App, root_path):
         outer=ttk.Frame(self.root,padding=14); outer.pack(fill="both",expand=True)
         head=ttk.Frame(outer); head.pack(fill="x")
         ttk.Label(head,text="FishingAuto",font=("Segoe UI",24,"bold"),foreground=ACC).pack(side="left")
-        ttk.Label(head,text=f"V{VERSION} / Aurora Tuning Studio",foreground=MUTED).pack(side="right")
-        self.status=tk.StringVar(value="READY / F8 START / F9 STOP")
+        ttk.Label(head,text=f"V{VERSION} • FishFisfSnakeSnake Studio",foreground=MUTED).pack(side="right")
+        self.status=tk.StringVar(value="READY / F10 START / STOP")
         ttk.Label(outer,textvariable=self.status,wraplength=900).pack(anchor="w",pady=5)
         actions=ttk.Frame(outer); actions.pack(fill="x",pady=(0,8))
-        for label,fn,sty in [("START",self.start_live,"Accent.TButton"),("Stop / F9",self.stop,"TButton"),("Save settings",self.save,"TButton")]:
+        for label,fn,sty in [("START / F10",self.toggle,"Accent.TButton"),("Save settings",self.save,"TButton")]:
             button=ttk.Button(actions,text=label,command=fn,style=sty); button.pack(side="left",padx=(0,6))
-            if label=="START":self.start_button=button
+            if label=="START / F10":self.start_button=button
         self.tabs=ttk.Notebook(outer); self.tabs.pack(fill="both",expand=True)
         def page(name):
             p=ttk.Frame(self.tabs,padding=10); self.tabs.add(p,text=name); return p
-        dash=page("Dashboard"); tuning=page("Tuning Lab"); vision=page("Detection / Overlay"); logs=page("Logs")
+        dash=page("Dashboard"); tuning=page("Settings"); vision=page("Overlay"); logs=page("Logs")
         self.tuning_page=tuning
         def card(parent,title):
             p=ttk.Frame(parent,style="Card.TFrame",padding=12)
             ttk.Label(p,text=title,style="Muted.TLabel",font=("Segoe UI",10,"bold")).pack(anchor="w",pady=(0,6))
             return p
         self.stats=tk.StringVar(value="Success 0  |  Failed 0  |  Unknown 0  |  0s")
-        self.metrics=[tk.StringVar(value=x) for x in ("0","0","0","--","00:00:00")]
+        self.metrics=[tk.StringVar(value=x) for x in ("0","0","0","--","00:00:00","--","--")]
         def update_metrics(*_):
             import re
             m=re.search(r"Success (\d+)\s*\|\s*Failed (\d+)\s*\|\s*Unknown (\d+)\s*\|\s*(\d+)s",self.stats.get())
             if not m:return
-            s,f,u,t=map(int,m.groups()); vals=(str(s),str(f),str(u),f"{100*s/(s+f):.1f}%" if s+f else "--",f"{t//3600:02}:{t//60%60:02}:{t%60:02}")
+            s,f,u,t=map(int,m.groups()); vals=format_metrics(s,f,u,t)
             for var,val in zip(self.metrics,vals):var.set(val)
         self.stats.trace_add("write",update_metrics)
         metrics=ttk.Frame(dash); metrics.pack(fill="x")
-        for i,name in enumerate(("Caught","Lost","Unknown","Win rate","Runtime")):
-            p=card(metrics,name); p.grid(row=0,column=i,sticky="nsew",padx=3); metrics.columnconfigure(i,weight=1)
+        for i,name in enumerate(("Caught","Lost","Unknown","Win rate","Runtime","AVG TIME","FISH / HOUR")):
+            p=card(metrics,name); p.grid(row=i//4,column=i%4,sticky="nsew",padx=3,pady=3); metrics.columnconfigure(i%4,weight=1)
             ttk.Label(p,textvariable=self.metrics[i],style="Metric.TLabel").pack(anchor="w")
         middle=ttk.Frame(dash); middle.pack(fill="both",expand=True,pady=8)
         live=card(middle,"LIVE VISION"); live.pack(side="left",fill="both",expand=True,padx=(0,5))
@@ -112,11 +123,20 @@ def install(App, root_path):
         for k,label in [("auto_fishing","Auto Fishing"),("auto_minigame","Auto Minigame"),("auto_restart","Auto Restart"),("auto_recovery","Auto Recovery"),("debug","Debug View"),("show_overlay","Show overlay")]:
             if k not in HIDDEN:ttk.Checkbutton(quick,text=label,variable=self.vars[k]).pack(anchor="w",pady=4)
         ttk.Checkbutton(quick,text="Display Graph",variable=self.display_graph,command=self.apply_graph_display).pack(anchor="w",pady=4)
+        ttk.Checkbutton(quick,text="Display Statistics",variable=self.display_statistics,command=self.apply_graph_display).pack(anchor="w",pady=4)
         ttk.Label(quick,text="Settings apply on next start. Overlay switches apply live.",style="Muted.TLabel",wraplength=250).pack(anchor="w",pady=8)
         # Tabbed tuning pages preserve every original variable and validated range.
-        subtabs=ttk.Notebook(tuning); subtabs.pack(fill="both",expand=True)
+        # All settings in one scrollable page.
+        scroll=tk.Canvas(tuning,bg=BG,highlightthickness=0)
+        sb=ttk.Scrollbar(tuning,orient="vertical",command=scroll.yview)
+        scroll.configure(yscrollcommand=sb.set);sb.pack(side="right",fill="y");scroll.pack(side="left",fill="both",expand=True)
+        body=ttk.Frame(scroll); wid=scroll.create_window((0,0),window=body,anchor="nw")
+        body.bind("<Configure>",lambda e:scroll.configure(scrollregion=scroll.bbox("all")))
+        scroll.bind("<Configure>",lambda e:scroll.itemconfigure(wid,width=e.width))
         def section(name,fields):
-            p=ttk.Frame(subtabs,padding=10); subtabs.add(p,text=name)
+            p=card(body,name.upper());p.pack(fill="x",pady=4)
+            # card heading is packed; use a separate grid container.
+            inner=ttk.Frame(p,style="Card.TFrame");inner.pack(fill="x");p=inner
             p.columnconfigure(1,weight=1)
             for i,(k,label) in enumerate((k,label) for k,label in fields if k not in HIDDEN):
                 ttk.Label(p,text=label).grid(row=i,column=0,sticky="w",pady=4,padx=(0,10))
@@ -128,30 +148,37 @@ def install(App, root_path):
             return p
         section("General",[("window","Window title contains"),("start_key","Start key (blank = manual)"),("minigame_control","Minigame input (hook LMB)"),("restart_delay","Restart delay (sec)"),("timeout","Timeout (sec)"),("fps","Target FPS")])
         section("Control",[("deadband","Deadband (px)"),("prediction","Prediction (sec)")]+ADVANCED[:6])
-        section("Thresholds",ADVANCED[6:])
-        ttk.Label(tuning,text="Stop before tuning. Bar combined match uses 0–2; others 0–1.",foreground=MUTED).pack(anchor="w",pady=6)
-        ttk.Button(tuning,text="Restore advanced defaults",command=self.reset_advanced).pack(anchor="w")
-        graph=card(tuning,"POSITION TRACKING / LAST 5 SECONDS"); self.graph_card=graph; graph.pack(fill="x",pady=8)
+        section("Thresholds",[("fish_threshold","Fish Threshold"),("bar_threshold","Bar Threshold"),("mini_threshold","Tube Threshold")])
+        ttk.Label(body,text="Stop before tuning. Fish: component area; Bar: combined score; Tube: template score.",foreground=MUTED).pack(anchor="w",pady=6)
+        ttk.Button(body,text="Restore advanced defaults",command=self.reset_advanced).pack(anchor="w")
+        graph=card(dash,"POSITION TRACKING / LAST 5 SECONDS"); self.graph_card=graph; graph.pack(fill="x",pady=8)
         self.chart=tk.Canvas(graph,bg="#151a2b",height=125,highlightthickness=0); self.chart.pack(fill="x")
         self.history=deque(maxlen=180); self.last_stamp=None
         ttk.Label(graph,text="Pink: fish Y     Green: bar center Y",style="Muted.TLabel").pack(anchor="w")
-        ttk.Checkbutton(tuning,text="Display Graph",variable=self.display_graph,command=self.apply_graph_display).pack(anchor="w")
         self.apply_graph_display(persist=False)
         opts=card(vision,"OVERLAY SETTINGS"); opts.pack(fill="x")
         for i,(k,label) in enumerate([("show_overlay","Show overlay"),("overlay_tube","Tube"),("overlay_bar","Control bar"),("overlay_fish","Fish marker"),("overlay_deadband","Deadband"),("overlay_status","Status text")]):
             ttk.Checkbutton(opts,text=label,variable=self.vars[k]).pack(side="left",padx=4)
+        combined=card(vision,"GRAPH & STATISTICS");combined.pack(fill="x",pady=8)
+        ttk.Checkbutton(combined,text="Display Graph",variable=self.display_graph,command=self.apply_graph_display).pack(anchor="w")
+        ttk.Checkbutton(combined,text="Display Statistics",variable=self.display_statistics,command=self.apply_graph_display).pack(anchor="w")
+        ttk.Label(combined,text="Overlay Position",style="Card.TLabel").pack(anchor="w")
+        position=ttk.Combobox(combined,textvariable=self.overlay_position,values=("Top Left","Top Right","Bottom Left","Bottom Right"),state="readonly")
+        position.pack(anchor="w");position.bind("<<ComboboxSelected>>",lambda e:self.apply_graph_display())
+        ttk.Label(combined,text="Opacity (20–100%)",style="Card.TLabel").pack(anchor="w")
+        ttk.Scale(combined,from_=20,to=100,variable=self.overlay_opacity,command=lambda v:self.apply_graph_display()).pack(fill="x")
         ttk.Button(vision,text="Test Overlay",command=self.test_overlay).pack(anchor="w",pady=6)
         ttk.Label(vision,textvariable=self.detection,wraplength=800).pack(anchor="w",pady=6)
         ttk.Label(vision,textvariable=self.overlay_state).pack(anchor="w")
         self.preview=ttk.Label(vision,text="Debug preview appears when FiveM is focused"); self.preview.pack(pady=8)
         self.log=tk.Text(logs,bg="#151a2b",fg=FG,insertbackground=FG,wrap="word",height=12); self.log.pack(fill="both",expand=True)
-        self.old={119:False,120:False}; self.root.after(40,self.poll); self.root.protocol("WM_DELETE_WINDOW",self.close)
+        self.old={121:False}; self.root.after(40,self.poll); self.root.protocol("WM_DELETE_WINDOW",self.close)
     def apply_graph_display(self,persist=True):
-        if self.display_graph.get():
+        if self.display_graph.get() or self.display_statistics.get():
             if self.graph_overlay is None:
                 try:self.graph_overlay=GraphOverlay(self.root)
                 except Exception as exc:
-                    self.display_graph.set(False)
+                    self.display_graph.set(False);self.display_statistics.set(False)
                     messagebox.showwarning("Graph Overlay",str(exc),parent=self.root)
         elif self.graph_overlay is not None:
             self.graph_overlay.destroy()
@@ -160,7 +187,7 @@ def install(App, root_path):
             try:
                 self.graph_path.parent.mkdir(parents=True,exist_ok=True)
                 tmp=self.graph_path.with_suffix(".tmp")
-                tmp.write_text(json.dumps({"display_graph":self.display_graph.get()}),encoding="utf-8")
+                tmp.write_text(json.dumps({"display_graph":self.display_graph.get(),"display_statistics":self.display_statistics.get(),"position":self.overlay_position.get(),"opacity":self.overlay_opacity.get()}),encoding="utf-8")
                 os.replace(tmp,self.graph_path)
             except OSError as exc:
                 messagebox.showwarning("Graph settings","Could not save graph preference: "+str(exc),parent=self.root)
@@ -205,10 +232,10 @@ def install(App, root_path):
         if self.graph_overlay is not None:
             try:
                 rect=sample[1] if sample else None
-                self.graph_overlay.draw(self.history,now,rect)
+                self.graph_overlay.draw(self.history,now,rect,show_graph=self.display_graph.get(),stats=tuple(v.get() for v in self.metrics) if self.display_statistics.get() else None,position=self.overlay_position.get(),opacity=self.overlay_opacity.get())
             except Exception as exc:
                 self.graph_overlay.destroy();self.graph_overlay=None
-                self.display_graph.set(False)
+                self.display_graph.set(False);self.display_statistics.set(False)
                 self.write("GRAPH OVERLAY ERROR: "+str(exc))
                 self.apply_graph_display()
         g=self.chart; g.delete("all"); gw=max(g.winfo_width(),100); gh=max(g.winfo_height(),80)
@@ -229,13 +256,13 @@ def install(App, root_path):
         self.last_overlay_enabled=enabled
         original_poll(self)
         self.render()
-        self.start_button.configure(state='disabled' if getattr(self,'starting',False) or (self.worker and self.worker.is_alive()) else 'normal')
+        self.start_button.configure(text='STOP / F10' if self.worker and self.worker.is_alive() else 'START / F10',state='disabled' if getattr(self,'starting',False) else 'normal')
     # The legacy poll still handles hotkeys, events and errors; both overlays render from one snapshot.
     App.update_overlay=lambda self,*args,**kwargs:None
     App.test_overlay=test_overlay
     App.overlay_error=overlay_error
     App.start_live=start
-    App.toggle=start
+    App.toggle=toggle
     App.__init__=init
     App.poll=poll
     App.render=render

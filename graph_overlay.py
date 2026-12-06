@@ -73,29 +73,39 @@ class OverlayWindow:
         self.hide()
         if self.win.winfo_exists():self.win.destroy()
 
+from session_metrics import overlay_rect
+
 class GraphOverlay(OverlayWindow):
-    def draw(self,history,now,rect=None):
-        if rect is None:self.hide();return
-        w=max(120,min(340,int(rect["width"]*0.30)))
-        h=max(70,min(150,int(rect["height"]*0.18)))
-        pos=(rect["left"]+max(8,int(rect["width"]*.02)),rect["top"]+max(8,int(rect["height"]*.03)),w,h)
+    def draw(self,history,now,rect=None,show_graph=True,stats=None,position="Top Left",opacity=84):
+        if rect is None or not (show_graph or stats):self.hide();return
+        w=480 if show_graph and stats else 340 if show_graph else 200
+        h=180 if stats else 150
+        pos=overlay_rect(rect,w,h,position)
         self.show_at(pos)
-        if now-self.last_draw<0.1:return
+        self.win.attributes("-alpha",max(.2,min(1,opacity/100)))
+        if now-self.last_draw<.1:return
         self.last_draw=now
         g=self.canvas;g.delete("all")
-        w=max(g.winfo_width(),120);h=max(g.winfo_height(),70)
-        g.create_text(8,8,anchor="nw",text="POSITION / LAST 5s",fill="#e8e9f4")
-        g.create_text(w-8,8,anchor="ne",text="Fish / Bar",fill="#a6acc6")
-        for j in range(5):
-            y=30+j*(h-48)/4
-            g.create_line(8,y,w-8,y,fill="#30354a")
-        for idx,color in ((1,"#fda4af"),(2,"#86efac")):
-            prev=None
-            for p in history:
-                if p[idx] is None:prev=None;continue
-                x=8+(w-16)*max(0,min(1,1-(now-p[0])/5))
-                y=30+(h-48)*max(0,min(1,(p[idx]-265)/540))
-                if prev:g.create_line(*prev,x,y,fill=color,width=2)
-                prev=(x,y)
-        g.create_text(8,h-5,anchor="sw",text="Fish Y",fill="#fda4af")
-        g.create_text(w-8,h-5,anchor="se",text="Bar center Y",fill="#86efac")
+        w,h=pos[2:]
+        split=int(w*.60) if show_graph and stats else w if show_graph else 0
+        if show_graph:
+            g.create_text(8,8,anchor="nw",text="POSITION / LAST 5s",fill="#e8e9f4")
+            for j in range(5):
+                y=30+j*(h-48)/4
+                g.create_line(8,y,split-8,y,fill="#30354a")
+            for idx,color in ((1,"#fda4af"),(2,"#86efac")):
+                prev=None
+                for p in history:
+                    if p[idx] is None:prev=None;continue
+                    x=8+(split-16)*max(0,min(1,1-(now-p[0])/5))
+                    y=30+(h-48)*max(0,min(1,(p[idx]-265)/540))
+                    if prev:g.create_line(*prev,x,y,fill=color,width=2)
+                    prev=(x,y)
+            g.create_text(8,h-5,anchor="sw",text="Fish Y",fill="#fda4af")
+            g.create_text(split-8,h-5,anchor="se",text="Bar Y",fill="#86efac")
+        if stats:
+            if split:g.create_line(split,8,split,h-8,fill="#41465a")
+            for i,(name,value) in enumerate(zip(("Caught","Lost","Unknown","Win rate","Runtime","AVG TIME","FISH / HOUR"),stats)):
+                y=10+i*(h-20)/7
+                g.create_text(split+8,y,anchor="nw",text=name,fill="#a6acc6")
+                g.create_text(w-8,y,anchor="ne",text=value,fill="#e8e9f4")

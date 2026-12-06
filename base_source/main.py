@@ -1,4 +1,4 @@
-"""Windows screen-only fishing assistant. F8 start/pause, F9 stop."""
+"""Windows screen-only fishing assistant. F10 start/stop."""
 import ctypes as C
 from ctypes import wintypes as W
 import json, time, threading, queue, traceback
@@ -243,7 +243,7 @@ class App:
             self.overlay.draw(rect,r,self.engine.cfg['deadband'],action,opts);self.overlay_state.set('Overlay: active / click-through')
         except Exception as e:self.overlay_error(str(e))
     def poll(self):
-        for key,fn in [(119,self.toggle),(120,self.stop)]:
+        for key,fn in [(121,self.toggle)]:
             pressed=bool(U.GetAsyncKeyState(key)&0x8000)
             if pressed and not self.old[key]:fn()
             self.old[key]=pressed

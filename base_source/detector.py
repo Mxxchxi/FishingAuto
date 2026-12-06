@@ -20,8 +20,9 @@ class Detector:
             r['state']='mini'
             a=f[300:795,1233:1290]; hsv=cv2.cvtColor(a,cv2.COLOR_BGR2HSV)
             mask=cv2.inRange(hsv,(0,0,183),(179,90,255)); n,lab,stats,cent=cv2.connectedComponentsWithStats(mask)
-            candidates=[(s[4],float(cent[i][1]+300)) for i,s in enumerate(stats) if i and 17<=s[2]<=57 and 5<=s[3]<=35 and s[4]>=65]
+            candidates=[(s[4],float(cent[i][1]+300)) for i,s in enumerate(stats) if i and 17<=s[2]<=57 and 5<=s[3]<=35 and s[4]>=65*self.cfg['fish_threshold']/.75]
             if candidates:r['fish']=max(candidates)[1]
+            # Fish threshold controls minimum white-component area; .75 retains 65 px².
             a=g[295:810,1221:1302]; maps={}
             for s in ['top','bottom']:
                 vals=[]
