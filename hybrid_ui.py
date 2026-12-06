@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 from collections import deque
-import json, queue, time
+import json, queue, time, os
 from settings import DEFAULT, RANGES, ADVANCED
 from release_version import VERSION
 BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
@@ -28,6 +28,10 @@ def install(App, root_path):
         self.q=queue.Queue(); self.engine=None; self.worker=None; self.cfg=DEFAULT.copy()
         try: self.cfg.update(json.loads((root_path/"config.json").read_text()))
         except (OSError,ValueError): pass
+        self.graph_path=root_path/"graph_settings.json"
+        try: graph_enabled=json.loads(self.graph_path.read_text(encoding="utf-8")).get("display_graph",True)
+        except (OSError,ValueError,AttributeError): graph_enabled=True
+        self.display_graph=tk.BooleanVar(value=graph_enabled if isinstance(graph_enabled,bool) else True)
         self.advanced=None; self.overlay=None; self.overlay_failed=False
         self.vars={k:(tk.BooleanVar(value=self.cfg[k]) if isinstance(v,bool) else tk.StringVar(value=str(self.cfg[k]))) for k,v in DEFAULT.items()}
         self.vars["dry_run"].set(False)
@@ -90,6 +94,7 @@ def install(App, root_path):
         quick=card(middle,"QUICK CONTROLS"); quick.pack(side="right",fill="both",expand=True,padx=(5,0))
         for k,label in [("auto_fishing","Auto Fishing"),("auto_minigame","Auto Minigame"),("auto_restart","Auto Restart"),("auto_recovery","Auto Recovery"),("debug","Debug View"),("show_overlay","Show overlay")]:
             ttk.Checkbutton(quick,text=label,variable=self.vars[k]).pack(anchor="w",pady=4)
+        ttk.Checkbutton(quick,text="Display Graph",variable=self.display_graph,command=self.apply_graph_display).pack(anchor="w",pady=4)
         ttk.Label(quick,text="Settings apply on next start. Overlay switches apply live.",style="Muted.TLabel",wraplength=250).pack(anchor="w",pady=8)
         # Tabbed tuning pages preserve every original variable and validated range.
         subtabs=ttk.Notebook(tuning); subtabs.pack(fill="both",expand=True)
@@ -109,10 +114,12 @@ def install(App, root_path):
         section("Thresholds",ADVANCED[6:])
         ttk.Label(tuning,text="Stop before tuning. Bar combined match uses 0–2; others 0–1.",foreground=MUTED).pack(anchor="w",pady=6)
         ttk.Button(tuning,text="Restore advanced defaults",command=self.reset_advanced).pack(anchor="w")
-        graph=card(tuning,"POSITION TRACKING / LAST 5 SECONDS"); graph.pack(fill="x",pady=8)
+        graph=card(tuning,"POSITION TRACKING / LAST 5 SECONDS"); self.graph_card=graph; graph.pack(fill="x",pady=8)
         self.chart=tk.Canvas(graph,bg="#151a2b",height=125,highlightthickness=0); self.chart.pack(fill="x")
         self.history=deque(maxlen=180); self.last_stamp=None
         ttk.Label(graph,text="Pink: fish Y     Green: bar center Y",style="Muted.TLabel").pack(anchor="w")
+        ttk.Checkbutton(tuning,text="Display Graph",variable=self.display_graph,command=self.apply_graph_display).pack(anchor="w")
+        self.apply_graph_display(persist=False)
         opts=card(vision,"OVERLAY SETTINGS"); opts.pack(fill="x")
         for i,(k,label) in enumerate([("show_overlay","Show overlay"),("overlay_tube","Tube"),("overlay_bar","Control bar"),("overlay_fish","Fish marker"),("overlay_deadband","Deadband"),("overlay_status","Status text")]):
             ttk.Checkbutton(opts,text=label,variable=self.vars[k]).pack(side="left",padx=4)
@@ -121,6 +128,21 @@ def install(App, root_path):
         self.preview=ttk.Label(vision,text="Debug preview appears when FiveM is focused"); self.preview.pack(pady=8)
         self.log=tk.Text(logs,bg="#151a2b",fg=FG,insertbackground=FG,wrap="word",height=12); self.log.pack(fill="both",expand=True)
         self.old={119:False,120:False}; self.root.after(40,self.poll); self.root.protocol("WM_DELETE_WINDOW",self.close)
+    def apply_graph_display(self,persist=True):
+        if self.display_graph.get():
+            self.graph_card.pack(fill="x",pady=8)
+        else:
+            self.graph_card.pack_forget()
+            self.history.clear()
+            self.last_stamp=None
+            self.chart.delete("all")
+        if persist:
+            try:
+                tmp=self.graph_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps({"display_graph":self.display_graph.get()}),encoding="utf-8")
+                os.replace(tmp,self.graph_path)
+            except OSError as exc:
+                messagebox.showwarning("Graph settings","Could not save graph preference: "+str(exc),parent=self.root)
     def render(self):
         e=self.engine; sample=e.latest if e and self.worker and self.worker.is_alive() and not e.stop.is_set() else None
         now=time.monotonic()
@@ -132,11 +154,12 @@ def install(App, root_path):
             r=sample[2]; fish=r["fish"]; bar=r["bar"]
             if bar is not None:c.create_rectangle(x-18,y(bar[0]),x+18,y(bar[1]),outline="#86efac",fill="#26584d",width=2)
             if fish is not None:c.create_oval(x-7,y(fish)-7,x+7,y(fish)+7,fill="#fda4af",outline="")
-            if sample[4]!=self.last_stamp:
+            if self.display_graph.get() and sample[4]!=self.last_stamp:
                 self.history.append((now,fish,None if bar is None else sum(bar)/2)); self.last_stamp=sample[4]
         else:
             c.create_text(x,h/2,text="WAITING",fill=MUTED)
             if self.history and self.history[-1][1:]!=(None,None):self.history.append((now,None,None))
+        if not self.display_graph.get():return
         while self.history and now-self.history[0][0]>5:self.history.popleft()
         g=self.chart; g.delete("all"); gw=max(g.winfo_width(),100); gh=max(g.winfo_height(),80)
         for j in range(5):g.create_line(0,j*(gh-1)/4,gw,j*(gh-1)/4,fill="#30354a")
@@ -156,4 +179,5 @@ def install(App, root_path):
     App.__init__=init
     App.poll=poll
     App.render=render
+    App.apply_graph_display=apply_graph_display
     App.open_advanced=lambda self:self.tabs.select(self.tuning_page)
