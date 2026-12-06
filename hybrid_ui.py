@@ -34,6 +34,7 @@ def install(App, root_path):
         except (OSError,ValueError,AttributeError): graph_enabled=False
         self.display_graph=tk.BooleanVar(value=graph_enabled if isinstance(graph_enabled,bool) else False)
         self.graph_overlay=None
+        self.last_overlay_enabled=None
         self.advanced=None; self.overlay=None; self.overlay_failed=False
         self.vars={k:(tk.BooleanVar(value=self.cfg[k]) if isinstance(v,bool) else tk.StringVar(value=str(self.cfg[k]))) for k,v in DEFAULT.items()}
         self.vars["dry_run"].set(False)
@@ -185,6 +186,12 @@ def install(App, root_path):
                 if last:g.create_line(*last,*point,fill=col,width=2)
                 last=point
     def poll(self):
+        enabled=self.vars['show_overlay'].get()
+        if enabled and self.last_overlay_enabled is False and self.overlay_failed:
+            if self.overlay:self.overlay.destroy();self.overlay=None
+            self.overlay_failed=False
+            self.write('Game overlay retry requested')
+        self.last_overlay_enabled=enabled
         original_poll(self)
         self.render()
         self.start_button.configure(state='disabled' if getattr(self,'starting',False) or (self.worker and self.worker.is_alive()) else 'normal')
