@@ -1,6 +1,6 @@
 """FishingAuto Hybrid desktop UI; uses original App lifecycle."""
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 from collections import deque
 import json, queue, time
 from settings import DEFAULT, RANGES, ADVANCED
@@ -8,6 +8,17 @@ from release_version import VERSION
 BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
 def install(App, root_path):
     original_poll=App.poll
+    original_start=App.start_live
+    def start(self):
+        if getattr(self,'starting',False) or (self.worker and self.worker.is_alive()):return
+        self.starting=True
+        try:
+            self.vars['dry_run'].set(False)
+            self.cfg['dry_run']=False
+            # Persist current settings via the original save path before starting.
+            self.save()
+            original_start(self)
+        finally:self.starting=False
     def init(self):
         self.root=tk.Tk(); self.root.title(f"FishingAuto V{VERSION} | Aurora Tuning Studio")
         self.root.geometry("1060x760"); self.root.minsize(920,740); self.root.configure(bg=BG)
@@ -16,6 +27,8 @@ def install(App, root_path):
         except (OSError,ValueError): pass
         self.advanced=None; self.overlay=None; self.overlay_failed=False
         self.vars={k:(tk.BooleanVar(value=self.cfg[k]) if isinstance(v,bool) else tk.StringVar(value=str(self.cfg[k]))) for k,v in DEFAULT.items()}
+        self.vars["dry_run"].set(False)
+        self.cfg["dry_run"]=False
         style=ttk.Style(self.root); style.theme_use("clam")
         style.configure(".",background=BG,foreground=FG,font=("Segoe UI",10))
         style.configure("TFrame",background=BG); style.configure("Card.TFrame",background=PANEL)
@@ -36,11 +49,12 @@ def install(App, root_path):
         head=ttk.Frame(outer); head.pack(fill="x")
         ttk.Label(head,text="FishingAuto",font=("Segoe UI",24,"bold"),foreground=ACC).pack(side="left")
         ttk.Label(head,text=f"V{VERSION} / Aurora Tuning Studio",foreground=MUTED).pack(side="right")
-        self.status=tk.StringVar(value="READY / F8 start or pause / F9 stop")
+        self.status=tk.StringVar(value="READY / F8 START / F9 STOP")
         ttk.Label(outer,textvariable=self.status,wraplength=900).pack(anchor="w",pady=5)
         actions=ttk.Frame(outer); actions.pack(fill="x",pady=(0,8))
-        for label,fn,sty in [("Start LIVE",self.start_live,"Accent.TButton"),("Start selected / F8",self.toggle,"TButton"),("Stop / F9",self.stop,"TButton"),("Save settings",self.save,"TButton")]:
-            ttk.Button(actions,text=label,command=fn,style=sty).pack(side="left",padx=(0,6))
+        for label,fn,sty in [("START",self.start_live,"Accent.TButton"),("Stop / F9",self.stop,"TButton"),("Save settings",self.save,"TButton")]:
+            button=ttk.Button(actions,text=label,command=fn,style=sty); button.pack(side="left",padx=(0,6))
+            if label=="START":self.start_button=button
         self.tabs=ttk.Notebook(outer); self.tabs.pack(fill="both",expand=True)
         def page(name):
             p=ttk.Frame(self.tabs,padding=10); self.tabs.add(p,text=name); return p
@@ -71,7 +85,7 @@ def install(App, root_path):
         ttk.Label(live,textvariable=self.detection,style="Card.TLabel",wraplength=380).pack(anchor="w",pady=5)
         ttk.Label(live,textvariable=self.overlay_state,style="Muted.TLabel",wraplength=380).pack(anchor="w")
         quick=card(middle,"QUICK CONTROLS"); quick.pack(side="right",fill="both",expand=True,padx=(5,0))
-        for k,label in [("auto_fishing","Auto Fishing"),("auto_minigame","Auto Minigame"),("auto_restart","Auto Restart"),("auto_recovery","Auto Recovery"),("debug","Debug View"),("dry_run","Preview only (no input)"),("show_overlay","Show overlay")]:
+        for k,label in [("auto_fishing","Auto Fishing"),("auto_minigame","Auto Minigame"),("auto_restart","Auto Restart"),("auto_recovery","Auto Recovery"),("debug","Debug View"),("show_overlay","Show overlay")]:
             ttk.Checkbutton(quick,text=label,variable=self.vars[k]).pack(anchor="w",pady=4)
         ttk.Label(quick,text="Settings apply on next start. Overlay switches apply live.",style="Muted.TLabel",wraplength=250).pack(anchor="w",pady=8)
         # Tabbed tuning pages preserve every original variable and validated range.
@@ -133,6 +147,9 @@ def install(App, root_path):
     def poll(self):
         original_poll(self)
         self.render()
+        self.start_button.configure(state='disabled' if getattr(self,'starting',False) or (self.worker and self.worker.is_alive()) else 'normal')
+    App.start_live=start
+    App.toggle=start
     App.__init__=init
     App.poll=poll
     App.render=render
