@@ -40,4 +40,11 @@ def apply(defaults):
     missing = APPROVED.keys() - defaults.keys()
     if missing:
         raise RuntimeError("Unknown approved settings: " + repr(sorted(missing)))
-    defaults.update(APPROVED)
+    # Validation uses the original default types for numeric conversion.
+    # Preserve them (e.g. float restart_delay must still accept 0.5).
+    for key, value in APPROVED.items():
+        original = defaults[key]
+        if isinstance(original, (int, float)) and not isinstance(original, bool):
+            defaults[key] = type(original)(value)
+        else:
+            defaults[key] = value
