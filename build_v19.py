@@ -9,7 +9,9 @@ with tempfile.TemporaryDirectory() as tmp:
  with zipfile.ZipFile(zpath) as z:z.extractall(p)
  app=p/'FishingAuto'
  apply_share_overlay(app)
- for name in ('license_client.py','hybrid_ui.py','release_version.py','test_start_regression.py','graph_overlay.py','desktop_capture.py','test_desktop_capture.py','unified_overlay.py','test_unified_overlay.py','independent_overlay.py','test_independent_overlay.py'):shutil.copyfile(root/name,app/name)
+ settings=app/'settings.py'
+ with settings.open('a',encoding='utf-8') as f:f.write('\nfrom approved_defaults import apply as _apply_approved_defaults\n_apply_approved_defaults(DEFAULT)\n')
+ for name in ('approved_defaults.py','test_approved_defaults.py','license_client.py','hybrid_ui.py','release_version.py','test_start_regression.py','graph_overlay.py','desktop_capture.py','test_desktop_capture.py','unified_overlay.py','test_unified_overlay.py','independent_overlay.py','test_independent_overlay.py'):shutil.copyfile(root/name,app/name)
  m=app/'main.py';s=m.read_text(encoding='utf-8');old="if __name__=='__main__':App().root.mainloop()"
  assert s.count(old)==1
  m.write_text(s.replace(old,"if __name__=='__main__':\n    from license_client import launch\n    launch(App)"),encoding='utf-8')

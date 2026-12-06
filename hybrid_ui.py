@@ -8,6 +8,7 @@ from unified_overlay import UnifiedGameOverlay
 from independent_overlay import live_sample, render_game
 from settings import DEFAULT, RANGES, ADVANCED
 from release_version import VERSION
+from approved_defaults import HIDDEN
 BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
 def install(App, root_path):
     original_poll=App.poll
@@ -20,6 +21,9 @@ def install(App, root_path):
         if getattr(self,'starting',False) or (self.worker and self.worker.is_alive()):return
         self.starting=True
         try:
+            if self.test_overlay_window is not None:
+                self.test_overlay_window.destroy();self.test_overlay_window=None
+            self.test_until=0.0
             self.vars['dry_run'].set(False)
             self.cfg['dry_run']=False
             # Original toggle validates and saves once, then creates and starts Engine.
@@ -36,13 +40,15 @@ def install(App, root_path):
         try: self.cfg.update(json.loads((root_path/"config.json").read_text()))
         except (OSError,ValueError): pass
         self.graph_path=pathlib.Path(os.environ.get("LOCALAPPDATA",str(root_path)))/"FishingAuto"/"graph_settings.json"
-        try: graph_enabled=json.loads(self.graph_path.read_text(encoding="utf-8")).get("display_graph",False)
-        except (OSError,ValueError,AttributeError): graph_enabled=False
-        self.display_graph=tk.BooleanVar(value=graph_enabled if isinstance(graph_enabled,bool) else False)
+        try: graph_enabled=json.loads(self.graph_path.read_text(encoding="utf-8")).get("display_graph",True)
+        except (OSError,ValueError,AttributeError): graph_enabled=True
+        self.display_graph=tk.BooleanVar(value=graph_enabled if isinstance(graph_enabled,bool) else True)
         self.graph_overlay=None
         self.last_overlay_enabled=None
         self.last_game_overlay_state=None
         self.game_overlay_error=''
+        self.test_until=0.0
+        self.test_overlay_window=None
         self.advanced=None; self.overlay=None; self.overlay_failed=False
         self.vars={k:(tk.BooleanVar(value=self.cfg[k]) if isinstance(v,bool) else tk.StringVar(value=str(self.cfg[k]))) for k,v in DEFAULT.items()}
         self.vars["dry_run"].set(False)
@@ -104,7 +110,7 @@ def install(App, root_path):
         ttk.Label(live,textvariable=self.overlay_state,style="Muted.TLabel",wraplength=380).pack(anchor="w")
         quick=card(middle,"QUICK CONTROLS"); quick.pack(side="right",fill="both",expand=True,padx=(5,0))
         for k,label in [("auto_fishing","Auto Fishing"),("auto_minigame","Auto Minigame"),("auto_restart","Auto Restart"),("auto_recovery","Auto Recovery"),("debug","Debug View"),("show_overlay","Show overlay")]:
-            ttk.Checkbutton(quick,text=label,variable=self.vars[k]).pack(anchor="w",pady=4)
+            if k not in HIDDEN:ttk.Checkbutton(quick,text=label,variable=self.vars[k]).pack(anchor="w",pady=4)
         ttk.Checkbutton(quick,text="Display Graph",variable=self.display_graph,command=self.apply_graph_display).pack(anchor="w",pady=4)
         ttk.Label(quick,text="Settings apply on next start. Overlay switches apply live.",style="Muted.TLabel",wraplength=250).pack(anchor="w",pady=8)
         # Tabbed tuning pages preserve every original variable and validated range.
@@ -112,7 +118,7 @@ def install(App, root_path):
         def section(name,fields):
             p=ttk.Frame(subtabs,padding=10); subtabs.add(p,text=name)
             p.columnconfigure(1,weight=1)
-            for i,(k,label) in enumerate(fields):
+            for i,(k,label) in enumerate((k,label) for k,label in fields if k not in HIDDEN):
                 ttk.Label(p,text=label).grid(row=i,column=0,sticky="w",pady=4,padx=(0,10))
                 v=self.vars[k]
                 entry=ttk.Combobox(p,textvariable=v,values=("LMB","SPACE"),state="readonly") if k=="minigame_control" else ttk.Entry(p,textvariable=v)
@@ -134,6 +140,7 @@ def install(App, root_path):
         opts=card(vision,"OVERLAY SETTINGS"); opts.pack(fill="x")
         for i,(k,label) in enumerate([("show_overlay","Show overlay"),("overlay_tube","Tube"),("overlay_bar","Control bar"),("overlay_fish","Fish marker"),("overlay_deadband","Deadband"),("overlay_status","Status text")]):
             ttk.Checkbutton(opts,text=label,variable=self.vars[k]).pack(side="left",padx=4)
+        ttk.Button(vision,text="Test Overlay",command=self.test_overlay).pack(anchor="w",pady=6)
         ttk.Label(vision,textvariable=self.detection,wraplength=800).pack(anchor="w",pady=6)
         ttk.Label(vision,textvariable=self.overlay_state).pack(anchor="w")
         self.preview=ttk.Label(vision,text="Debug preview appears when FiveM is focused"); self.preview.pack(pady=8)
@@ -157,9 +164,24 @@ def install(App, root_path):
                 os.replace(tmp,self.graph_path)
             except OSError as exc:
                 messagebox.showwarning("Graph settings","Could not save graph preference: "+str(exc),parent=self.root)
+    def test_overlay(self):
+        if self.worker and self.worker.is_alive():
+            self.write("TEST OVERLAY: Stop engine first");return
+        if self.test_overlay_window is not None:self.test_overlay_window.destroy()
+        self.test_overlay_window=UnifiedGameOverlay(self.root,None)
+        self.test_until=time.monotonic()+5
+        self.write("TEST OVERLAY: sample only, no engine input")
+        try:
+            self.test_overlay_window.draw(dict(left=self.root.winfo_rootx(),top=self.root.winfo_rooty(),width=self.root.winfo_width(),height=self.root.winfo_height()),dict(state="mini",fish=480,bar=(430,530)),5,"TEST",dict(show_overlay=True,overlay_tube=True,overlay_bar=True,overlay_fish=True,overlay_deadband=True,overlay_status=True))
+        except Exception as exc:
+            self.test_overlay_window.destroy();self.test_overlay_window=None
+            self.write("TEST OVERLAY ERROR: "+str(exc))
     def render(self):
         from main import U
         now=time.monotonic()
+        if self.test_overlay_window is not None and now>=self.test_until:
+            self.test_overlay_window.destroy();self.test_overlay_window=None
+            self.write("TEST OVERLAY: ended")
         sample,reason=live_sample(self.engine,self.worker,U.GetForegroundWindow,now)
         render_game(self,sample,reason,lambda:UnifiedGameOverlay(self.root,U))
         if sample:
@@ -209,7 +231,8 @@ def install(App, root_path):
         self.render()
         self.start_button.configure(state='disabled' if getattr(self,'starting',False) or (self.worker and self.worker.is_alive()) else 'normal')
     # The legacy poll still handles hotkeys, events and errors; both overlays render from one snapshot.
-    App.update_overlay=lambda self:None
+    App.update_overlay=lambda self,*args,**kwargs:None
+    App.test_overlay=test_overlay
     App.overlay_error=overlay_error
     App.start_live=start
     App.toggle=start
