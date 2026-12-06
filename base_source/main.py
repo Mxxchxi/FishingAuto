@@ -1,0 +1,277 @@
+"""Windows screen-only fishing assistant. F8 start/pause, F9 stop."""
+import ctypes as C
+from ctypes import wintypes as W
+import json, time, threading, queue, traceback
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk
+import cv2, numpy as np, mss
+from PIL import Image, ImageTk
+from detector import Detector
+from overlay import GameOverlay, captured_overlay
+from controls import Keys, BiteGate, INPUT
+
+ROOT=Path(__file__).parent
+from settings import DEFAULT, RANGES, ADVANCED, validate
+U=C.WinDLL("user32", use_last_error=True)
+U.SendInput.argtypes=[W.UINT,C.POINTER(INPUT),C.c_int]
+U.SendInput.restype=W.UINT
+U.GetWindowTextLengthW.argtypes=[W.HWND]
+U.GetWindowTextW.argtypes=[W.HWND,W.LPWSTR,C.c_int]
+U.IsWindowVisible.argtypes=[W.HWND]
+U.GetForegroundWindow.restype=W.HWND
+U.IsWindow.argtypes=[W.HWND]
+U.IsIconic.argtypes=[W.HWND]
+U.GetClientRect.argtypes=[W.HWND,C.POINTER(W.RECT)]
+U.ClientToScreen.argtypes=[W.HWND,C.POINTER(W.POINT)]
+try: U.SetProcessDpiAwarenessContext(C.c_void_p(-4))
+except Exception: U.SetProcessDPIAware()
+
+def window_title(h):
+    n=U.GetWindowTextLengthW(h); b=C.create_unicode_buffer(n+1); U.GetWindowTextW(h,b,n+1);return b.value
+
+def find_window(text):
+    found=[]
+    @C.WINFUNCTYPE(W.BOOL,W.HWND,W.LPARAM)
+    def visit(h,l):
+        if U.IsWindowVisible(h):
+            title=window_title(h)
+            if text.lower() in title.lower() and 'FishingAuto' not in title: found.append(h)
+        return True
+    U.EnumWindows(visit,0)
+    fg=U.GetForegroundWindow(); return fg if fg in found else (found[0] if found else None)
+
+def region(h):
+    r=W.RECT(); p=W.POINT(0,0)
+    if not U.GetClientRect(h,C.byref(r)) or not U.ClientToScreen(h,C.byref(p)): raise RuntimeError('Cannot get game client area')
+    return dict(left=p.x,top=p.y,width=r.right,height=r.bottom)
+
+class Engine:
+    def __init__(self,cfg,events):
+        self.cfg=cfg;self.events=events;self.latest=None;self.overlay_live=False;self.stop=threading.Event();self.keys=Keys(U,cfg['minigame_control']);self.success=0;self.fail=0;self.unknown=0;self.started=time.monotonic()
+    def post(self,k,v):self.events.put((k,v))
+    def run(self):
+        d=Detector(self.cfg); gate=BiteGate(self.cfg['bite_rearm']); desired_hold=False; active=False; awaiting=0; last_start=0; last_wait=0; last_preview=0; counted=False; prev=None; vel=0.; prev_state=''; h=None; sent_start=False; last_mini=0; round_started=0; timeout_reported=False; last_diag=0; last_focus=None; last_action=None; last_rect=None
+        self.post('log',f"Mode: {'PREVIEW - no input' if self.cfg['dry_run'] else 'LIVE - input enabled'} | Auto Fishing={self.cfg['auto_fishing']} | Auto Minigame={self.cfg['auto_minigame']} | Control={self.cfg['minigame_control']}")
+        try:
+            with (getattr(mss, 'MSS', None) or mss.mss)() as cap:
+                while not self.stop.is_set():
+                    now=time.monotonic(); cfg=self.cfg
+                    fg=U.GetForegroundWindow()
+                    if fg and cfg['window'].lower() in window_title(fg).lower() and 'FishingAuto' not in window_title(fg):h=fg
+                    elif not h or not U.IsWindow(h):h=find_window(cfg['window'])
+                    if not h or fg!=h or U.IsIconic(h):
+                        self.latest=None;self.keys.release();desired_hold=False;prev=None
+                        msg=f"Window not found: {cfg['window']}" if not h else 'Game not focused: '+window_title(h)
+                        if msg!=last_focus:self.post('log',msg);last_focus=msg
+                        self.post('status',msg);self.stop.wait(.15);continue
+                    if last_focus!='focused':self.post('log','Game focused: '+window_title(h));last_focus='focused'
+                    rect=region(h)
+                    if rect!=last_rect:
+                        self.post('log',f'Capture client: {rect}');last_rect=rect
+                    if rect['width']<640 or rect['height']<360 or abs(rect['width']/max(1,rect['height'])-16/9)>.09:
+                        self.latest=None;self.keys.release();desired_hold=False;prev=None;self.post('status',f"Unsupported client: {rect['width']}x{rect['height']} (use 16:9)");self.stop.wait(.3);continue
+                    f=cv2.cvtColor(np.array(cap.grab(rect)),cv2.COLOR_BGRA2BGR);f=cv2.resize(f,(1920,1080));
+                    if self.overlay_live and captured_overlay(f):
+                        self.latest=None;self.keys.release();desired_hold=False;prev=None;self.overlay_live=False;self.post('overlay_error','Overlay appeared in capture; disabled to prevent false detections.');self.stop.wait(.15);continue
+                    r=d.detect(f);s=r['state'];dry=cfg['dry_run']; action='release'; control=cfg['minigame_control']; gate.update(s,now)
+                    if s!=prev_state or now-last_diag>=3:
+                        scores=' '.join(f'{k}={v:.2f}' for k,v in r['scores'].items())
+                        self.post('log',f"Detect {s.upper()} | {scores} | fish={r['fish']} bar={r['bar']}");last_diag=now
+                    if s=='wait':last_wait=now;sent_start=False
+                    if s=='bite':
+                        last_wait=now
+                        if cfg['auto_fishing'] and (dry or (not self.stop.is_set() and U.GetForegroundWindow()==h)) and gate.claim():
+                            self.keys.release()
+                            if not dry:self.keys.tap('LMB',cfg['hook_ms']/1000)
+                            self.post('log','Bite: LMB x1 '+('(preview: no input)' if dry else '(SendInput accepted DOWN + UP)'))
+                            action='hook LMB'
+                    if s=='mini':
+                        last_mini=now
+                        if not active:active=True;counted=False;prev=None;vel=0.;desired_hold=False;round_started=now;timeout_reported=False;self.post('log','Minigame detected')
+                        awaiting=now;last_wait=now
+                        if now-round_started>cfg['timeout']:
+                            self.keys.release();desired_hold=False;prev=None
+                            self.latest=(h,rect,r,'timeout',time.monotonic())
+                            if not timeout_reported:self.post('log',f'Minigame timeout: released {control}; waiting for game to recover');timeout_reported=True
+                            if not cfg['auto_recovery']:self.stop.set()
+                            self.stop.wait(.1);continue
+                        if r['fish'] is not None and r['bar'] is not None and cfg['auto_minigame']:
+                            fish=r['fish'];mid=sum(r['bar'])/2;err=mid-fish
+                            if prev is not None:
+                                dt=max(min(.015,.5/cfg['fps']),now-prev[0]); raw=((mid-fish)-prev[1])/dt;alpha=cfg['velocity_smoothing'];limit=cfg['velocity_limit'];vel=alpha*vel+(1-alpha)*max(-limit,min(limit,raw))
+                            else:vel=0.
+                            prev=(now,err); predicted=err+cfg['prediction']*vel
+                            on=predicted>cfg['deadband'] or (desired_hold and predicted>-cfg['deadband'])
+                            desired_hold=on; action=f'hold {control}' if on else f'release {control}'
+                            if not dry and not self.stop.is_set() and U.GetForegroundWindow()==h:self.keys.hold(on)
+                            else:self.keys.release()
+                        else:
+                            self.keys.release();desired_hold=False;prev=None
+                            action='release: missing fish/bar' if cfg['auto_minigame'] else 'release: Auto Minigame off'
+                    else:
+                        self.keys.release();desired_hold=False;prev=None
+                        if s in ('success','failure') and active and not counted:
+                            if s=='success':self.success+=1;self.post('log','Catch confirmed')
+                            else:self.fail+=1;self.post('log','Fish escaped: failure confirmed')
+                            counted=True;active=False;last_wait=now
+                            if s=='failure' and not cfg['auto_recovery']:self.stop.set()
+                            if not cfg['auto_restart']:
+                                self.post('log','Auto Restart off: stopping');self.stop.set()
+                        elif active and now-last_mini>cfg['result_timeout']:
+                            self.unknown+=1;active=False;self.post('log','Result not recognized; counted as unknown, not a confirmed failure')
+                            if not cfg['auto_recovery'] or not cfg['auto_restart']:self.stop.set()
+                        if s=='idle' and not active and cfg['start_key'] and cfg['auto_fishing'] and (not sent_start or cfg['auto_restart'] and cfg['auto_recovery']) and now-max(last_wait,last_start,self.started)>cfg['restart_delay']:
+                            if not dry and not self.stop.is_set() and U.GetForegroundWindow()==h:self.keys.tap(cfg['start_key'],cfg['start_ms']/1000)
+                            last_start=now;sent_start=True;self.post('log','Configured start key sent'+(' (preview)' if dry else ''))
+                    if s=='mini' and action!=last_action:
+                        self.post('log',f'Minigame: {action} | '+('preview' if dry else 'live'));last_action=action
+                    if s!='mini':last_action=None
+                    self.latest=(h,rect,r,action,time.monotonic())
+                    # Count only recognized results; unrecognized results remain unknown.
+                    if now-last_preview>.15:
+                        self.post('status',f'{s.upper()} | {action} | '+('PREVIEW ONLY' if dry else 'LIVE'))
+                        self.post('stats',(self.success,self.fail,self.unknown,int(now-self.started)))
+                        if cfg['debug']:
+                            canvas=f.copy();cv2.rectangle(canvas,(1220,265),(1303,805),(255,180,0),2)
+                            if r['bar']:cv2.rectangle(canvas,(1224,int(r['bar'][0])),(1298,int(r['bar'][1])),(0,255,0),2)
+                            if r['fish'] is not None:cv2.circle(canvas,(1261,int(r['fish'])),10,(0,0,255),2)
+                            cv2.putText(canvas,f'{s} {action}',(850,200),cv2.FONT_HERSHEY_SIMPLEX,.8,(255,255,255),2)
+                            self.post('preview',cv2.resize(canvas,(640,360)))
+                        last_preview=now
+                    prev_state=s;self.stop.wait(max(0,1/cfg['fps']-(time.monotonic()-now)))
+        except Exception as e:self.post('error',str(e));self.post('log',traceback.format_exc())
+        finally:
+            self.latest=None
+            try:self.keys.release()
+            except Exception as e:self.post('log',f'Input release error: {e}')
+            self.post('done',None)
+
+class App:
+    def __init__(self):
+        self.root=tk.Tk();self.root.title('FishingAuto V1.6');self.root.geometry('880x960');self.q=queue.Queue();self.engine=None;self.worker=None;self.cfg=DEFAULT.copy()
+        try:self.cfg.update(json.loads((ROOT/'config.json').read_text()))
+        except (OSError,ValueError):pass
+        self.advanced=None;self.overlay=None;self.overlay_failed=False
+        self.vars={};body=ttk.Frame(self.root,padding=14);body.pack(fill='both',expand=True)
+        ttk.Label(body,text='FishingAuto  /  FiveM',font=('Segoe UI',22,'bold')).pack(anchor='w')
+        self.status=tk.StringVar(value='READY — F8 start/pause, F9 stop');ttk.Label(body,textvariable=self.status).pack(anchor='w',pady=7)
+        self.stats=tk.StringVar(value='Success 0  |  Failed 0  |  Unknown 0  |  0s');ttk.Label(body,textvariable=self.stats,font=('Segoe UI',13)).pack(anchor='w')
+        opts=ttk.LabelFrame(body,text='Settings',padding=8);opts.pack(fill='x',pady=8)
+        for i,(key,label) in enumerate([('auto_fishing','Auto Fishing'),('auto_minigame','Auto Minigame'),('auto_restart','Auto Restart'),('auto_recovery','Auto Recovery'),('debug','Debug View'),('dry_run','Preview only (no input)')]):
+            v=tk.BooleanVar(value=self.cfg[key]);self.vars[key]=v;ttk.Checkbutton(opts,text=label,variable=v).grid(row=i//3,column=i%3,sticky='w',padx=5)
+        for i,(key,label) in enumerate([('window','Window title contains'),('start_key','Start key (blank = manual first cast)'),('minigame_control','Minigame input (hook always LMB)'),('restart_delay','Restart delay (sec)'),('timeout','Timeout (sec)'),('deadband','Deadband (px)'),('prediction','Prediction (sec)'),('fps','Target FPS')]):
+            v=tk.StringVar(value=str(self.cfg[key]));self.vars[key]=v;ttk.Label(opts,text=label).grid(row=i+2,column=0,sticky='w');(ttk.Combobox(opts,textvariable=v,values=('LMB','SPACE'),state='readonly',width=20) if key=='minigame_control' else ttk.Entry(opts,textvariable=v,width=22)).grid(row=i+2,column=1,columnspan=2,sticky='ew')
+        for key,label in ADVANCED:
+            self.vars[key]=tk.StringVar(value=str(self.cfg[key]))
+        buttons=ttk.Frame(body);buttons.pack(fill='x');ttk.Button(buttons,text='Start LIVE',command=self.start_live).pack(side='left');ttk.Button(buttons,text='Start selected / F8',command=self.toggle).pack(side='left',padx=5);ttk.Button(buttons,text='Stop (F9)',command=self.stop).pack(side='left',padx=6);ttk.Button(buttons,text='Save settings',command=self.save).pack(side='left');ttk.Button(buttons,text='Advanced settings',command=self.open_advanced).pack(side='left',padx=5)
+        overlay_opts=ttk.LabelFrame(body,text='Live detection / Game overlay',padding=6);overlay_opts.pack(fill='x',pady=5)
+        for i,(key,label) in enumerate([('show_overlay','Show overlay'),('overlay_tube','Tube'),('overlay_bar','Control bar'),('overlay_fish','Fish marker'),('overlay_deadband','Deadband'),('overlay_status','Status text')]):
+            v=tk.BooleanVar(value=self.cfg[key]);self.vars[key]=v;ttk.Checkbutton(overlay_opts,text=label,variable=v).grid(row=i//3,column=i%3,sticky='w',padx=5)
+        self.detection=tk.StringVar(value='Fish: --  |  Bar: --  |  State: READY');ttk.Label(overlay_opts,textvariable=self.detection).grid(row=2,column=0,columnspan=3,sticky='w',pady=3)
+        self.overlay_state=tk.StringVar(value='Overlay: standby');ttk.Label(overlay_opts,textvariable=self.overlay_state).grid(row=3,column=0,columnspan=3,sticky='w')
+        self.preview=ttk.Label(body,text='Debug preview appears when FiveM is focused');self.preview.pack(pady=8)
+        self.log=tk.Text(body,height=6,wrap='word');self.log.pack(fill='both',expand=True);self.old={119:False,120:False};self.root.after(40,self.poll);self.root.protocol('WM_DELETE_WINDOW',self.close)
+    def open_advanced(self):
+        if self.advanced and self.advanced.winfo_exists():self.advanced.lift();return
+        w=tk.Toplevel(self.root);self.advanced=w;w.title('Advanced settings');w.resizable(False,False)
+        frame=ttk.Frame(w,padding=14);frame.pack(fill='both',expand=True)
+        ttk.Label(frame,text='Stop (F9) before changing settings.').grid(row=0,column=0,columnspan=3,sticky='w',pady=5)
+        for i,(key,label) in enumerate(ADVANCED,1):
+            lo,hi=RANGES[key];ttk.Label(frame,text=label).grid(row=i,column=0,sticky='w',pady=3)
+            ttk.Entry(frame,textvariable=self.vars[key],width=12).grid(row=i,column=1,padx=8)
+            ttk.Label(frame,text=f'{lo} – {hi}').grid(row=i,column=2,sticky='w')
+        ttk.Label(frame,text='Bar match is a combined score (0–2); other matches are 0–1.').grid(row=len(ADVANCED)+1,column=0,columnspan=3,sticky='w',pady=6)
+        ttk.Button(frame,text='Restore advanced defaults',command=self.reset_advanced).grid(row=len(ADVANCED)+2,column=0,sticky='w')
+        ttk.Button(frame,text='Save settings',command=self.save).grid(row=len(ADVANCED)+2,column=1,columnspan=2,sticky='e')
+        ttk.Button(frame,text='Close',command=w.destroy).grid(row=len(ADVANCED)+3,column=2,sticky='e',pady=5)
+    def reset_advanced(self):
+        for key,_ in ADVANCED:self.vars[key].set(str(DEFAULT[key]))
+    def save(self):
+        try:
+            candidate=validate({k:v.get() for k,v in self.vars.items()})
+            (ROOT/'config.json').write_text(json.dumps(candidate,indent=2));self.cfg=candidate;self.write('Settings saved (applies on next start)');return True
+        except Exception as e:
+            self.write(f'Invalid settings: {e}')
+            from tkinter import messagebox
+            messagebox.showerror('Invalid settings',str(e),parent=self.advanced if self.advanced and self.advanced.winfo_exists() else self.root)
+            return False
+    def write(self,s):
+        line=time.strftime('%H:%M:%S ')+s+'\n';self.log.insert('end',line);self.log.see('end')
+        try:
+            with (ROOT/'diagnostic.log').open('a',encoding='utf-8') as f:f.write(line)
+        except OSError:pass
+    def start_live(self):
+        if self.worker and self.worker.is_alive():
+            self.write('Stop with F9 before changing mode');return
+        self.vars['dry_run'].set(False);self.toggle()
+    def toggle(self):
+        if self.worker and self.worker.is_alive():self.stop();return
+        if not self.save():return
+        self.engine=Engine(self.cfg.copy(),self.q);self.worker=threading.Thread(target=self.engine.run,daemon=True);self.overlay_failed=False;self.worker.start();self.write('Started: focus the game');
+    def stop(self):
+        if self.engine:self.engine.stop.set()
+        if self.overlay:self.overlay.hide()
+    def overlay_error(self,msg):
+        self.overlay_failed=True
+        if self.overlay:self.overlay.hide()
+        if self.engine:self.engine.overlay_live=False
+        self.overlay_state.set('Overlay unavailable: '+msg);self.write(msg)
+    def update_overlay(self):
+        sample=self.engine.latest if self.engine and self.worker and self.worker.is_alive() and not self.engine.stop.is_set() else None
+        if sample and (U.GetForegroundWindow()!=sample[0] or time.monotonic()-sample[4]>.4):sample=None
+        if not sample:
+            self.detection.set('Fish: --  |  Bar: --  |  State: waiting for live frame')
+            if self.overlay:self.overlay.hide()
+            if self.engine:self.engine.overlay_live=False
+            if not self.overlay_failed:self.overlay_state.set('Overlay: standby')
+            return
+        h,rect,r,action,stamp=sample
+        fish=r['fish'];bar=r['bar'];ftext='--' if fish is None else f'{fish:.1f}px';btext='--' if bar is None else f'{bar[0]}–{bar[1]}px'
+        err='--' if fish is None or bar is None else f'{sum(bar)/2-fish:+.1f}px'
+        self.detection.set(f"Fish: {ftext} | Bar: {btext} | Error: {err} | {r['state'].upper()} | {action}")
+        opts={k:self.vars[k].get() for k in ('show_overlay','overlay_tube','overlay_bar','overlay_fish','overlay_deadband','overlay_status')}
+        if self.overlay_failed:return
+        if not opts['show_overlay'] or r['state']!='mini':
+            if self.overlay:self.overlay.hide()
+            self.engine.overlay_live=False
+            self.overlay_state.set('Overlay: off' if not opts['show_overlay'] else 'Overlay: waiting for minigame');return
+        try:
+            if not self.overlay:self.overlay=GameOverlay(self.root,U)
+            if U.GetForegroundWindow()!=h:return
+            self.engine.overlay_live=True
+            self.overlay.draw(rect,r,self.engine.cfg['deadband'],action,opts);self.overlay_state.set('Overlay: active / click-through')
+        except Exception as e:self.overlay_error(str(e))
+    def poll(self):
+        for key,fn in [(119,self.toggle),(120,self.stop)]:
+            pressed=bool(U.GetAsyncKeyState(key)&0x8000)
+            if pressed and not self.old[key]:fn()
+            self.old[key]=pressed
+        try:
+            while True:
+                k,v=self.q.get_nowait()
+                if k=='status':self.status.set(v)
+                elif k=='stats':
+                    s,f,u,t=v;self.stats.set(f'Success {s}  |  Failed {f}  |  Unknown {u}  |  {t}s')
+                elif k=='log':self.write(v)
+                elif k=='error':self.write('ERROR: '+v);self.status.set('ERROR: '+v)
+                elif k=='preview':
+                    self.photo=ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(v,cv2.COLOR_BGR2RGB)));self.preview.configure(image=self.photo)
+                elif k=='overlay_error':self.overlay_error(v)
+                elif k=='done':
+                    if not self.status.get().startswith('ERROR:'):self.status.set('STOPPED')
+                    self.write('Stopped; release attempted')
+        except queue.Empty:pass
+        self.update_overlay()
+        self.root.after(33,self.poll)
+    def close(self):
+        self.stop()
+        if self.worker:self.worker.join(timeout=1)
+        if self.engine:
+            try:self.engine.keys.release()
+            except Exception as e:self.write(f'Input release error: {e}')
+        if self.overlay:self.overlay.destroy()
+        self.root.destroy()
+from hybrid_ui import install
+install(App, ROOT)
+if __name__=='__main__':App().root.mainloop()

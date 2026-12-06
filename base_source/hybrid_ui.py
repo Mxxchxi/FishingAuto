@@ -1,0 +1,138 @@
+"""FishingAuto V1.8 Hybrid desktop UI; uses original App lifecycle."""
+import tkinter as tk
+from tkinter import ttk
+from collections import deque
+import json, queue, time
+from settings import DEFAULT, RANGES, ADVANCED
+BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
+def install(App, root_path):
+    original_poll=App.poll
+    def init(self):
+        self.root=tk.Tk(); self.root.title("FishingAuto V1.8 | Aurora Tuning Studio")
+        self.root.geometry("1060x760"); self.root.minsize(920,740); self.root.configure(bg=BG)
+        self.q=queue.Queue(); self.engine=None; self.worker=None; self.cfg=DEFAULT.copy()
+        try: self.cfg.update(json.loads((root_path/"config.json").read_text()))
+        except (OSError,ValueError): pass
+        self.advanced=None; self.overlay=None; self.overlay_failed=False
+        self.vars={k:(tk.BooleanVar(value=self.cfg[k]) if isinstance(v,bool) else tk.StringVar(value=str(self.cfg[k]))) for k,v in DEFAULT.items()}
+        style=ttk.Style(self.root); style.theme_use("clam")
+        style.configure(".",background=BG,foreground=FG,font=("Segoe UI",10))
+        style.configure("TFrame",background=BG); style.configure("Card.TFrame",background=PANEL)
+        style.configure("Card.TLabel",background=PANEL,foreground=FG)
+        style.configure("Muted.TLabel",background=PANEL,foreground=MUTED)
+        style.configure("Metric.TLabel",background=PANEL,foreground=ACC,font=("Segoe UI",22,"bold"))
+        style.configure("TButton",background="#333851",foreground=FG,padding=8)
+        style.map("TButton",background=[("active","#51456f")])
+        style.configure("Accent.TButton",background="#6946bd",foreground="white")
+        style.configure("TEntry",fieldbackground="#30354a",foreground=FG,insertcolor=FG)
+        style.configure("TCombobox",fieldbackground="#30354a",foreground=FG)
+        style.map("TCombobox",fieldbackground=[("readonly","#30354a")],foreground=[("readonly",FG)])
+        style.configure("TCheckbutton",background=PANEL,foreground=FG)
+        style.configure("TNotebook",background=BG,borderwidth=0)
+        style.configure("TNotebook.Tab",background="#252a3c",padding=(16,9))
+        style.map("TNotebook.Tab",background=[("selected","#514078")],foreground=[("selected","white")])
+        outer=ttk.Frame(self.root,padding=14); outer.pack(fill="both",expand=True)
+        head=ttk.Frame(outer); head.pack(fill="x")
+        ttk.Label(head,text="FishingAuto",font=("Segoe UI",24,"bold"),foreground=ACC).pack(side="left")
+        ttk.Label(head,text="V1.8 / Aurora Tuning Studio",foreground=MUTED).pack(side="right")
+        self.status=tk.StringVar(value="READY / F8 start or pause / F9 stop")
+        ttk.Label(outer,textvariable=self.status,wraplength=900).pack(anchor="w",pady=5)
+        actions=ttk.Frame(outer); actions.pack(fill="x",pady=(0,8))
+        for label,fn,sty in [("Start LIVE",self.start_live,"Accent.TButton"),("Start selected / F8",self.toggle,"TButton"),("Stop / F9",self.stop,"TButton"),("Save settings",self.save,"TButton")]:
+            ttk.Button(actions,text=label,command=fn,style=sty).pack(side="left",padx=(0,6))
+        self.tabs=ttk.Notebook(outer); self.tabs.pack(fill="both",expand=True)
+        def page(name):
+            p=ttk.Frame(self.tabs,padding=10); self.tabs.add(p,text=name); return p
+        dash=page("Dashboard"); tuning=page("Tuning Lab"); vision=page("Detection / Overlay"); logs=page("Logs")
+        self.tuning_page=tuning
+        def card(parent,title):
+            p=ttk.Frame(parent,style="Card.TFrame",padding=12)
+            ttk.Label(p,text=title,style="Muted.TLabel",font=("Segoe UI",10,"bold")).pack(anchor="w",pady=(0,6))
+            return p
+        self.stats=tk.StringVar(value="Success 0  |  Failed 0  |  Unknown 0  |  0s")
+        self.metrics=[tk.StringVar(value=x) for x in ("0","0","0","--","00:00:00")]
+        def update_metrics(*_):
+            import re
+            m=re.search(r"Success (\d+)\s*\|\s*Failed (\d+)\s*\|\s*Unknown (\d+)\s*\|\s*(\d+)s",self.stats.get())
+            if not m:return
+            s,f,u,t=map(int,m.groups()); vals=(str(s),str(f),str(u),f"{100*s/(s+f):.1f}%" if s+f else "--",f"{t//3600:02}:{t//60%60:02}:{t%60:02}")
+            for var,val in zip(self.metrics,vals):var.set(val)
+        self.stats.trace_add("write",update_metrics)
+        metrics=ttk.Frame(dash); metrics.pack(fill="x")
+        for i,name in enumerate(("Caught","Lost","Unknown","Win rate","Runtime")):
+            p=card(metrics,name); p.grid(row=0,column=i,sticky="nsew",padx=3); metrics.columnconfigure(i,weight=1)
+            ttk.Label(p,textvariable=self.metrics[i],style="Metric.TLabel").pack(anchor="w")
+        middle=ttk.Frame(dash); middle.pack(fill="both",expand=True,pady=8)
+        live=card(middle,"LIVE VISION"); live.pack(side="left",fill="both",expand=True,padx=(0,5))
+        self.tube=tk.Canvas(live,bg="#151a2b",height=245,width=310,highlightthickness=0); self.tube.pack(fill="both",expand=True)
+        self.detection=tk.StringVar(value="Fish: -- | Bar: -- | State: READY")
+        self.overlay_state=tk.StringVar(value="Overlay: standby")
+        ttk.Label(live,textvariable=self.detection,style="Card.TLabel",wraplength=380).pack(anchor="w",pady=5)
+        ttk.Label(live,textvariable=self.overlay_state,style="Muted.TLabel",wraplength=380).pack(anchor="w")
+        quick=card(middle,"QUICK CONTROLS"); quick.pack(side="right",fill="both",expand=True,padx=(5,0))
+        for k,label in [("auto_fishing","Auto Fishing"),("auto_minigame","Auto Minigame"),("auto_restart","Auto Restart"),("auto_recovery","Auto Recovery"),("debug","Debug View"),("dry_run","Preview only (no input)"),("show_overlay","Show overlay")]:
+            ttk.Checkbutton(quick,text=label,variable=self.vars[k]).pack(anchor="w",pady=4)
+        ttk.Label(quick,text="Settings apply on next start. Overlay switches apply live.",style="Muted.TLabel",wraplength=250).pack(anchor="w",pady=8)
+        # Tabbed tuning pages preserve every original variable and validated range.
+        subtabs=ttk.Notebook(tuning); subtabs.pack(fill="both",expand=True)
+        def section(name,fields):
+            p=ttk.Frame(subtabs,padding=10); subtabs.add(p,text=name)
+            p.columnconfigure(1,weight=1)
+            for i,(k,label) in enumerate(fields):
+                ttk.Label(p,text=label).grid(row=i,column=0,sticky="w",pady=4,padx=(0,10))
+                v=self.vars[k]
+                entry=ttk.Combobox(p,textvariable=v,values=("LMB","SPACE"),state="readonly") if k=="minigame_control" else ttk.Entry(p,textvariable=v)
+                entry.grid(row=i,column=1,sticky="ew",pady=4)
+                if k in RANGES:
+                    lo,hi=RANGES[k]; ttk.Label(p,text=f"{lo} – {hi}",foreground=MUTED).grid(row=i,column=2,padx=10)
+            return p
+        section("General",[("window","Window title contains"),("start_key","Start key (blank = manual)"),("minigame_control","Minigame input (hook LMB)"),("restart_delay","Restart delay (sec)"),("timeout","Timeout (sec)"),("fps","Target FPS")])
+        section("Control",[("deadband","Deadband (px)"),("prediction","Prediction (sec)")]+ADVANCED[:6])
+        section("Thresholds",ADVANCED[6:])
+        ttk.Label(tuning,text="Stop before tuning. Bar combined match uses 0–2; others 0–1.",foreground=MUTED).pack(anchor="w",pady=6)
+        ttk.Button(tuning,text="Restore advanced defaults",command=self.reset_advanced).pack(anchor="w")
+        graph=card(tuning,"POSITION TRACKING / LAST 5 SECONDS"); graph.pack(fill="x",pady=8)
+        self.chart=tk.Canvas(graph,bg="#151a2b",height=125,highlightthickness=0); self.chart.pack(fill="x")
+        self.history=deque(maxlen=180); self.last_stamp=None
+        ttk.Label(graph,text="Pink: fish Y     Green: bar center Y",style="Muted.TLabel").pack(anchor="w")
+        opts=card(vision,"OVERLAY SETTINGS"); opts.pack(fill="x")
+        for i,(k,label) in enumerate([("show_overlay","Show overlay"),("overlay_tube","Tube"),("overlay_bar","Control bar"),("overlay_fish","Fish marker"),("overlay_deadband","Deadband"),("overlay_status","Status text")]):
+            ttk.Checkbutton(opts,text=label,variable=self.vars[k]).pack(side="left",padx=4)
+        ttk.Label(vision,textvariable=self.detection,wraplength=800).pack(anchor="w",pady=6)
+        ttk.Label(vision,textvariable=self.overlay_state).pack(anchor="w")
+        self.preview=ttk.Label(vision,text="Debug preview appears when FiveM is focused"); self.preview.pack(pady=8)
+        self.log=tk.Text(logs,bg="#151a2b",fg=FG,insertbackground=FG,wrap="word",height=12); self.log.pack(fill="both",expand=True)
+        self.old={119:False,120:False}; self.root.after(40,self.poll); self.root.protocol("WM_DELETE_WINDOW",self.close)
+    def render(self):
+        e=self.engine; sample=e.latest if e and self.worker and self.worker.is_alive() and not e.stop.is_set() else None
+        now=time.monotonic()
+        if sample and now-sample[4]>.4:sample=None
+        c=self.tube; c.delete("all"); w=max(c.winfo_width(),100); h=max(c.winfo_height(),100); x=w/2
+        c.create_rectangle(x-23,12,x+23,h-12,outline="#67e8f9",fill="#193b50",width=2)
+        def y(v):return 12+(max(265,min(805,v))-265)/540*(h-24)
+        if sample and sample[2]["state"]=="mini":
+            r=sample[2]; fish=r["fish"]; bar=r["bar"]
+            if bar is not None:c.create_rectangle(x-18,y(bar[0]),x+18,y(bar[1]),outline="#86efac",fill="#26584d",width=2)
+            if fish is not None:c.create_oval(x-7,y(fish)-7,x+7,y(fish)+7,fill="#fda4af",outline="")
+            if sample[4]!=self.last_stamp:
+                self.history.append((now,fish,None if bar is None else sum(bar)/2)); self.last_stamp=sample[4]
+        else:
+            c.create_text(x,h/2,text="WAITING",fill=MUTED)
+            if self.history and self.history[-1][1:]!=(None,None):self.history.append((now,None,None))
+        while self.history and now-self.history[0][0]>5:self.history.popleft()
+        g=self.chart; g.delete("all"); gw=max(g.winfo_width(),100); gh=max(g.winfo_height(),80)
+        for j in range(5):g.create_line(0,j*(gh-1)/4,gw,j*(gh-1)/4,fill="#30354a")
+        for idx,col in [(1,"#fda4af"),(2,"#86efac")]:
+            last=None
+            for p in self.history:
+                if p[idx] is None:last=None;continue
+                point=(gw*(1-(now-p[0])/5),(p[idx]-265)/540*(gh-1))
+                if last:g.create_line(*last,*point,fill=col,width=2)
+                last=point
+    def poll(self):
+        original_poll(self)
+        self.render()
+    App.__init__=init
+    App.poll=poll
+    App.render=render
+    App.open_advanced=lambda self:self.tabs.select(self.tuning_page)
