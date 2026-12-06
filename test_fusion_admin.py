@@ -8,8 +8,9 @@ class FusionAdminTests(unittest.TestCase):
     def load(self,dpi=100):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
         key=pathlib.Path(tmp.name)/"key.txt";key.write_text("mock-admin")
-        r=tk.Tk();r.tk.call("tk","scaling",dpi/100*96/72)
+        r=tk.Tk();old_scale=float(r.tk.call("tk","scaling"));r.tk.call("tk","scaling",dpi/100*96/72)
         self.addCleanup(r.destroy)
+        self.addCleanup(lambda:r.tk.call("tk","scaling",old_scale))
         def request(req,**kwargs):
             b=json.loads(req.data)
             if b["action"]=="login":return io.BytesIO(b'{"ok":true}')

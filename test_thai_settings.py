@@ -14,7 +14,7 @@ class ThaiSettingsTests(unittest.TestCase):
         original=tk.Tk
         for dpi in (100,125,150):
             def factory(*args,**kwargs):
-                r=original(*args,**kwargs);r.tk.call("tk","scaling",dpi/100*96/72);return r
+                r=original(*args,**kwargs);r._original_scaling=float(r.tk.call("tk","scaling"));r.tk.call("tk","scaling",dpi/100*96/72);return r
             with patch.object(tk,"Tk",side_effect=factory):a=App()
             try:
                 a.tabs.select(a.tuning_page);p=a.pro_settings
@@ -27,4 +27,6 @@ class ThaiSettingsTests(unittest.TestCase):
                         self.assertGreater(f.measure("ภาษาไทย"),0)
                         self.assertLessEqual(p.description.winfo_width(),p.right.winfo_width(),(dpi,size,k))
                         self.assertTrue(p.footer.winfo_ismapped())
-            finally:a.root.destroy()
+            finally:
+                a.root.tk.call("tk","scaling",a.root._original_scaling)
+                a.root.destroy()
