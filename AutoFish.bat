@@ -18,13 +18,22 @@ New-Item -ItemType Directory -Force -Path $root | Out-Null
 $lock=[IO.File]::Open((Join-Path $root 'launcher.lock'),'OpenOrCreate','ReadWrite','None')
 try {
     Write-Host '[CHECK] GitHub licensed releases'
-    $releases=Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=100" -Headers @{'User-Agent'='FishingAuto-Launcher';'Accept'='application/vnd.github+json'} -TimeoutSec 30
-    $release=@($releases | Where-Object { -not $_.draft -and $_.tag_name -match '^v\d+\.\d+\.\d+$' -and ([version]($_.tag_name.Substring(1))) -ge [version]'1.9.4' -and @($_.assets.name) -contains $asset -and @($_.assets.name) -contains 'SHA256SUMS.txt' } | Sort-Object { [version]($_.tag_name.Substring(1)) } -Descending)[0]
+    $releases=Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=100" -Headers @{'User-Agent'='FishingAuto-Launcher';'Accept'='application/vnd.github+json';'Cache-Control'='no-cache'} -TimeoutSec 30
+    $release=@($releases | Where-Object { -not $_.draft -and $_.tag_name -match '^v\d+\.\d+\.\d+$' -and ([version]($_.tag_name.Substring(1))) -ge [version]'1.9.6' -and @($_.assets.name) -contains $asset -and @($_.assets.name) -contains 'SHA256SUMS.txt' } | Sort-Object { [version]($_.tag_name.Substring(1)) } -Descending)[0]
     if(-not $release){throw 'No compatible licensed release published yet.'}
     $tag=$release.tag_name
     $dest=Join-Path $root $tag
     $entry=if($role -eq 'admin'){'run-admin.bat'}else{'FishingAuto\run.bat'}
-    if(-not (Test-Path -LiteralPath (Join-Path $dest $entry) -PathType Leaf)){
+    Write-Host "[LATEST] $tag"
+    $marker=if($role -eq 'admin'){'release_version.py'}else{'FishingAuto\release_version.py'}
+    function Test-PackageVersion([string]$folder) {
+        if(-not (Test-Path -LiteralPath (Join-Path $folder $entry) -PathType Leaf)){return $false}
+        $file=Join-Path $folder $marker
+        if(-not (Test-Path -LiteralPath $file -PathType Leaf)){return $false}
+        $expected='VERSION = "'+$tag.Substring(1)+'"'
+        return ([IO.File]::ReadAllText($file).Trim() -eq $expected)
+    }
+    if(-not (Test-PackageVersion $dest)){
         $stage=Join-Path $root ('stage-'+[guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $stage | Out-Null
         try {
@@ -41,8 +50,34 @@ try {
             $out=Join-Path $stage 'app'
             Expand-Archive -LiteralPath $zip -DestinationPath $out
             if(-not (Test-Path -LiteralPath (Join-Path $out $entry) -PathType Leaf)){throw 'Invalid package'}
-            if(Test-Path -LiteralPath $dest){throw 'Incomplete version directory. Remove it and retry.'}
-            Move-Item -LiteralPath $out -Destination $dest
+            if(-not (Test-PackageVersion $out)){throw 'Downloaded package version does not match release tag'}
+            $backup=$null
+            if(Test-Path -LiteralPath $dest){
+                $backup=Join-Path $root ($tag+'-backup-'+[guid]::NewGuid().ToString('N'))
+                Move-Item -LiteralPath $dest -Destination $backup
+            }
+            try {
+                if($role -eq 'user'){
+                    $cfg=Join-Path $out 'FishingAuto\config.json'
+                    $candidates=@()
+                    if($backup){$candidates+=Join-Path $backup 'FishingAuto\config.json'}
+                    $candidates+=@(Get-ChildItem -LiteralPath $root -Directory | Where-Object {$_.Name -match '^v\d+\.\d+\.\d+
+        } finally {Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue}
+    }
+    Write-Host "[RUN] $role $tag"
+    Write-Host "[PATH] $dest"
+    $run=Join-Path $dest $entry
+    Push-Location (Split-Path -Parent $run)
+    try { & $run; if($LASTEXITCODE -ne 0){throw "Program exited with code $LASTEXITCODE"} } finally {Pop-Location}
+} finally {$lock.Dispose()}
+} | Sort-Object { [version]($_.Name.Substring(1)) } -Descending | ForEach-Object {Join-Path $_.FullName 'FishingAuto\config.json'})
+                    foreach($old in $candidates){if(Test-Path -LiteralPath $old -PathType Leaf){Copy-Item -LiteralPath $old -Destination $cfg -Force;break}}
+                }
+                Move-Item -LiteralPath $out -Destination $dest
+            } catch {
+                if($backup -and -not (Test-Path -LiteralPath $dest)){Move-Item -LiteralPath $backup -Destination $dest}
+                throw
+            }
         } finally {Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue}
     }
     Write-Host "[RUN] $role $tag"
