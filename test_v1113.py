@@ -16,7 +16,7 @@ class FusionTests(unittest.TestCase):
         self.a.tabs.select(self.a.tuning_page);self.a.root.update()
         self.p=self.a.pro_settings
     def test_fields_and_defaults(self):
-        self.assertEqual(set(self.p.entries),set(KEYS));self.assertEqual(len(KEYS),11)
+        self.assertEqual(set(self.p.entries),set(KEYS));self.assertEqual(len(KEYS),12)
         self.assertEqual(inspect_values({k:str(DEFAULT[k]) for k in KEYS},DEFAULT),({},set()))
     def test_precision_and_validation(self):
         a,p=self.a,self.p
@@ -30,6 +30,13 @@ class FusionTests(unittest.TestCase):
         a.vars["fps"].set("150");p.discard();self.assertEqual(a.vars["fps"].get(),"139")
         p.reset(("fps",));self.assertEqual(a.vars["fps"].get(),str(DEFAULT["fps"]))
         self.assertEqual(a.cfg["fps"],139)
+    def test_distance_response_can_be_saved(self):
+        self.p.select("distance_response")
+        self.p.on_slider("1.73")
+        self.assertEqual(float(self.a.vars["distance_response"].get()), 1.75)
+        self.assertTrue(self.a.save())
+        self.assertEqual(self.a.cfg["distance_response"], 1.75)
+
     def test_lock(self):
         a,p=self.a,self.p
         a.worker=Mock();a.worker.is_alive.return_value=True;a.engine=Mock();a.engine.stop.is_set.return_value=False

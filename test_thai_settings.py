@@ -5,7 +5,7 @@ from main import App
 from pro_settings import META,KEYS
 class ThaiSettingsTests(unittest.TestCase):
     def test_all_descriptions_thai(self):
-        self.assertEqual(len(KEYS),11)
+        self.assertEqual(len(KEYS),12)
         for k in KEYS:
             name,desc,*_=META[k]
             self.assertTrue(name.isascii(),k)

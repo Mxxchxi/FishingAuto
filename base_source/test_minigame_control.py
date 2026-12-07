@@ -29,6 +29,12 @@ class MinigameControlTests(unittest.TestCase):
                 self.assertTrue(control.step((320, 410), fish, 1, self.cfg)[2])
                 self.assertEqual(control.step((318, 408), fish, 1.02, self.cfg)[2], expected)
 
+    def test_distance_response_changes_control_with_same_fish_position(self):
+        for response, expected in ((0.0, True), (1.0, True), (2.0, False)):
+            with self.subTest(response=response):
+                cfg = dict(self.cfg, distance_response=response)
+                self.assertEqual(MinigameControl().step((320, 410), 358, 1, cfg)[2], expected)
+
     def test_rejects_single_jump_and_accepts_repeated_change(self):
         start = (320, 410)
         jumped = (440, 480)

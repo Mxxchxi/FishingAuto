@@ -143,7 +143,8 @@ class MinigameControl:
         fish_lead = max(-height * .50, min(height * .50, self.fish_speed * horizon))
         deadband = adaptive_deadband(cfg['deadband'], height)
         error = mid - fish
-        strength = cfg['control_strength'] * distance_gain(error, deadband, height)
+        distance_scale = distance_gain(error, deadband, height)
+        strength = cfg['control_strength'] * (1 + cfg['distance_response'] * (distance_scale - 1))
         self.held = control_hold(error, bar_lead - fish_lead, 1, deadband,
                                  strength, self.held)
         return bar, deadband, self.held

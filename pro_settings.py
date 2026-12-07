@@ -10,7 +10,7 @@ from bait_refill import REFILL_KEYS
 BG="#10131f"; PANEL="#202438"; ROW="#191d2d"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
 GROUPS=(
  ("GENERAL",("window","start_key","fps")),
- ("CONTROL",("deadband","prediction","control_strength","velocity_smoothing","velocity_limit")),
+ ("CONTROL",("deadband","prediction","control_strength","distance_response","velocity_smoothing","velocity_limit")),
  ("THRESHOLDS",("fish_threshold","bar_threshold","mini_threshold")),
 )
 META={
@@ -20,6 +20,7 @@ META={
  "deadband":("Deadband","ระยะคลาดเคลื่อนที่ยอมรับได้ก่อนเปลี่ยนสถานะการกดเมาส์","px",1,FG),
  "prediction":("Prediction","ระยะเวลาคาดการณ์ความคลาดเคลื่อนของตำแหน่งสัมพัทธ์ล่วงหน้า","s",.01,FG),
  "control_strength":("Control Strength","ตัวคูณความไวต่อระยะห่างระหว่างปลากับแถบควบคุม ไม่ใช่แรงกดเมาส์จริง","x",.05,FG),
+ "distance_response":("Distance Response","ปรับความต่างของการตอบสนองเมื่อปลาอยู่ใกล้หรือไกล 0 ปิดการปรับตามระยะ 1 ค่ามาตรฐาน","x",.05,FG),
  "velocity_smoothing":("Velocity Smoothing","ลดความผันผวนของค่าประมาณความเร็วสัมพัทธ์","",.01,FG),
  "velocity_limit":("Velocity Limit","จำกัดความเร็วสัมพัทธ์สูงสุดที่ใช้ในการคาดการณ์","px/s",10,FG),
  "fish_threshold":("Fish Threshold","เกณฑ์พื้นที่วัตถุสีขาวสำหรับตรวจจับปลา ค่า 0.75 ใช้พื้นที่ขั้นต่ำเดิม 65 px²","",.01,"#fda4af"),
@@ -76,7 +77,7 @@ class ProSettings(ttk.Frame):
         header=ttk.Frame(self);header.pack(fill="x",pady=(0,5))
         ttk.Label(header,text="FUSION PRO",font=("Segoe UI",13,"bold"),foreground=ACC).pack(side="left")
         ttk.Button(header,text="Inspector",style="Pro.TButton",command=lambda:reveal(self.canvas,self.name_label)).pack(side="right",padx=2)
-        ttk.Label(header,text="11 parameters  /  3 groups",foreground=MUTED,font=("Segoe UI",9)).pack(side="right")
+        ttk.Label(header,text=f"{len(KEYS)} parameters  /  {len(GROUPS)} groups",foreground=MUTED,font=("Segoe UI",9)).pack(side="right")
         container=ttk.Frame(self);container.pack(fill="both",expand=True)
         self.canvas=tk.Canvas(container,bg=BG,highlightthickness=0)
         container.columnconfigure(0,weight=1);container.rowconfigure(0,weight=1)
