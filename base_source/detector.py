@@ -39,8 +39,8 @@ def load_templates(asset_dir=None):
         if width>max_w or height>max_h:
             raise AssetError(f"ASSET_SIZE_INVALID: {path}; {width}x{height} exceeds matching ROI")
         templates[name]=t
-    if len({templates[f"{s}{i}"].shape[0] for s in ("top","bottom") for i in range(3)})!=1:
-        raise AssetError(f"ASSET_SIZE_INVALID: {root}; bar templates must have equal heights")
+    if len({templates[f"{s}{i}"].shape for s in ("top","bottom") for i in range(3)})!=1:
+        raise AssetError(f"ASSET_SIZE_INVALID: {root}; bar templates must have equal dimensions")
     return templates
 
 def validate_frame(frame,channels,source="FRAME"):
@@ -49,6 +49,25 @@ def validate_frame(frame,channels,source="FRAME"):
     if frame.ndim!=3 or frame.shape[2]!=channels or frame.dtype!=np.uint8:
         raise FrameError(f"{source}_FORMAT_INVALID: expected uint8 HxWx{channels}; got {frame.shape} {frame.dtype}")
     return frame
+
+def find_bar_edges(top_scores, bottom_scores, edge_height, threshold):
+    """Find the strongest ordered, non-overlapping edge pair at one x position."""
+    if top_scores.shape[0] <= edge_height:
+        return None
+    # A bottom edge can pair with any top edge at least one template above.
+    # Prefix maxima score all possible heights with one pass per column.
+    edge_floor = threshold / 2
+    top = np.where(top_scores[:-edge_height] >= edge_floor,
+                   top_scores[:-edge_height], -np.inf)
+    bottom = np.where(bottom_scores[edge_height:] >= edge_floor,
+                      bottom_scores[edge_height:], -np.inf)
+    combined = np.maximum.accumulate(top, axis=0) + bottom
+    row, column = np.unravel_index(combined.argmax(), combined.shape)
+    if combined[row, column] <= threshold:
+        return None
+    upper = int(top[:row + 1, column].argmax())
+    return upper, int(row + edge_height)
+
 
 class Detector:
     def __init__(self,cfg=None,asset_dir=None):
@@ -71,18 +90,20 @@ class Detector:
             candidates=[(s[4],float(cent[i][1]+300)) for i,s in enumerate(stats) if i and 17<=s[2]<=57 and 5<=s[3]<=35 and s[4]>=65*self.cfg['fish_threshold']/.75]
             if candidates:r['fish']=max(candidates)[1]
             # Fish threshold controls minimum white-component area; .75 retains 65 px².
-            a=g[295:810,1221:1302]; maps={}
-            for s in ['top','bottom']:
-                vals=[]
-                for i in range(3):
-                    t=self.templates[f'{s}{i}']; m=cv2.matchTemplate(a,t,cv2.TM_CCOEFF_NORMED); vals.append(m.max(axis=1))
-                maps[s]=np.max(vals,axis=0)
-            top,bot=maps['top'],maps['bottom']; best=(-1,None,None)
-            for d in range(66,106):
-                v=top[:-d]+bot[d:]; k=int(v.argmax()); score=float(v[k]);
-                if score>best[0]:best=(score,k,k+d)
-            if best[0]>self.cfg['bar_threshold']:
-                r['bar']=(295+best[1],295+best[2]+12)
+            roi_top = 295
+            bar_roi = g[roi_top:810, 1221:1302]
+            edge_scores = []
+            for side in ("top", "bottom"):
+                matches = [
+                    cv2.matchTemplate(bar_roi, self.templates[f"{side}{i}"], cv2.TM_CCOEFF_NORMED)
+                    for i in range(3)
+                ]
+                edge_scores.append(np.maximum.reduce(matches))
+            edges = find_bar_edges(*edge_scores, self.templates["top0"].shape[0],
+                                   self.cfg["bar_threshold"])
+            if edges is not None:
+                upper, lower = edges
+                r['bar'] = (roi_top + upper, roi_top + lower + 12)
             # right hand meter; estimate fill from turquoise saturation/brightness
             h=cv2.cvtColor(f[220:693,1333:1345],cv2.COLOR_BGR2HSV)
             rows=((h[:,:,1]>50)&(h[:,:,2]>85)&(h[:,:,0]>65)&(h[:,:,0]<115)).mean(axis=1)>.5

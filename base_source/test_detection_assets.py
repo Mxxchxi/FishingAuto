@@ -3,8 +3,36 @@ from pathlib import Path
 from unittest.mock import patch,Mock
 import cv2
 import numpy as np
-from detector import Detector,load_templates,validate_frame,AssetError,FrameError,ASSET_DIR,TEMPLATE_LIMITS
+from detector import find_bar_edges,Detector,load_templates,validate_frame,AssetError,FrameError,ASSET_DIR,TEMPLATE_LIMITS
 from settings import DEFAULT
+
+class BarDetectionTests(unittest.TestCase):
+    def test_edges_track_bar_height_in_full_frame(self):
+        detector = Detector()
+        upper = 360
+        for height in (26, 40, 65, 90, 125, 350):
+            with self.subTest(height=height):
+                gray = np.random.default_rng(17).integers(80, 120, (1080, 1920), dtype=np.uint8)
+                for name, y, x in (("mini", 255, 920), ("top0", upper, 1224),
+                                   ("bottom0", upper + height - 12, 1224)):
+                    template = detector.templates[name]
+                    h, w = template.shape
+                    gray[y:y+h, x:x+w] = template
+                result = detector.detect(cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR))
+                self.assertEqual(result["state"], "mini")
+                self.assertEqual(result["bar"], (upper, upper + height))
+
+    def test_edges_require_same_column_order_and_confidence(self):
+        top = np.zeros((40, 2), dtype=np.float32)
+        bottom = np.zeros_like(top)
+        top[10, 0] = 1.0
+        bottom[4, 0] = 1.0
+        bottom[26, 1] = 1.0
+        bottom[26, 0] = 0.2
+        self.assertIsNone(find_bar_edges(top, bottom, 14, 0.93))
+        bottom[26, 0] = 0.8
+        self.assertEqual(find_bar_edges(top, bottom, 14, 0.93), (10, 26))
+
 
 class AssetTests(unittest.TestCase):
     def setUp(self):
