@@ -1,9 +1,10 @@
 """Build an onedir Windows x64 candidate from the regression-tested source package."""
-import hashlib,os,shutil,subprocess,sys,tempfile,zipfile,json
+import subprocess,sys,tempfile,zipfile
 from pathlib import Path
 from PIL import Image,ImageDraw
 from release_version import VERSION
 from versioning import release_tag
+from updater import hash_file, install_package
 ROOT=Path(__file__).resolve().parent
 if sys.platform!="win32" or sys.maxsize<=2**32:raise SystemExit("Windows x64 build environment required")
 release_tag(VERSION)
@@ -31,23 +32,35 @@ with tempfile.TemporaryDirectory() as t:
     # separate source replay utility and is not needed in the desktop bundle.
     for library in (package/"_internal"/"cv2").glob("opencv_videoio_ffmpeg*_64.dll"):
         library.unlink()
-    subprocess.check_call([str(binary),"--verify-install"],cwd=package,timeout=60)
     (package/"VERSION.txt").write_text(VERSION+"\n",encoding="ascii")
     subprocess.check_call([sys.executable,str(ROOT/"manual_capture.py"),str(app),str(package)],cwd=ROOT,timeout=180)
-    for lang in ("TH","EN"):
-        for filename in (f"UserGuide_{lang}.pdf",f"QuickStart_{lang}.png"):
-            assert (package/"docs"/filename).stat().st_size>1000
-    (package/"README.txt").write_text("V"+VERSION+" DEVELOPMENT CANDIDATE - not approved for customer release. Extract entire ZIP. Double click FishingAuto.exe. License required. Data in %LOCALAPPDATA%\\FishingAuto.\n",encoding="utf-8")
-    shutil.copyfile(ROOT/f"CHANGELOG_V{VERSION}.md",package/"CHANGELOG.txt")
+    guides=tuple(package/"docs"/name for lang in ("TH","EN") for name in (
+        f"UserGuide_{lang}.pdf",f"QuickStart_{lang}.png"
+    ))
+    if any(guide.stat().st_size<=1000 for guide in guides):
+        raise SystemExit("A packaged guide is incomplete")
+    readme=package/"README.txt"
+    readme.write_text(
+        f"FishingAuto V{VERSION} for Windows x64\n"
+        "Extract the entire ZIP and open FishingAuto.exe. Keep _internal with the EXE.\n"
+        "A license is required. Settings are stored in %LOCALAPPDATA%\\FishingAuto.\n"
+        "Future updates are offered in the app when a compatible GitHub release is available.\n"
+        "User guides are in docs.\n",
+        encoding="utf-8",
+    )
+    runtime=sorted(f for f in (package/"_internal").rglob("*") if f.is_file())
+    files=[binary,package/"VERSION.txt",readme,*guides,*runtime]
     target=out/f"FishingAuto_V{VERSION}.zip"
     with zipfile.ZipFile(target,"w",zipfile.ZIP_DEFLATED) as z:
-        for f in package.rglob("*"):
-            if f.is_file():z.write(f,Path("FishingAuto_V"+VERSION)/f.relative_to(package))
-    with zipfile.ZipFile(target) as z:assert z.testzip() is None
-    (out/"SHA256SUMS.txt").write_text(hashlib.sha256(target.read_bytes()).hexdigest()+"  "+target.name+"\n",encoding="ascii")
-    print("EXE_BYTES",exe_bytes,"ZIP_BYTES",target.stat().st_size)
-    print("CANDIDATE_SHA256",hashlib.sha256(target.read_bytes()).hexdigest())
-    # Retain guide proof as a separate CI artifact for visual review.
-    proof=out/"guide-proof"
-    if proof.exists():shutil.rmtree(proof)
-    shutil.copytree(package/"docs",proof)
+        for f in files:
+            z.write(f,Path("FishingAuto_V"+VERSION)/f.relative_to(package))
+    with zipfile.ZipFile(target) as z:
+        if z.testzip() is not None:
+            raise SystemExit("The desktop ZIP failed its CRC check")
+    digest=hash_file(target)
+    installed=install_package(target,digest,VERSION,temp/"validated")
+    if hash_file(installed)!=hash_file(binary):
+        raise SystemExit("The extracted executable differs from the built executable")
+    (out/"SHA256SUMS.txt").write_text(digest+"  "+target.name+"\n",encoding="ascii")
+    print("EXE_BYTES",exe_bytes,"ZIP_BYTES",target.stat().st_size,"FILES",len(files))
+    print("PACKAGE_SHA256",digest)

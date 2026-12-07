@@ -19,9 +19,11 @@ jobs:
       - run: python build_v13.py
       - uses: actions/upload-artifact@v4
         with:
-          name: FishingAuto-development-candidate
-          path: |
-            dist/FishingAuto_V*.zip
-            dist/SHA256SUMS.txt
-            dist/guide-proof/
+          name: FishingAuto-Full-Windows-x64
+          path: dist/FishingAuto_V*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FishingAuto-Release-Checksum
+          path: dist/SHA256SUMS.txt
           if-no-files-found: error
