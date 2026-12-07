@@ -18,29 +18,29 @@ class ProfileTests(unittest.TestCase):
         if player:
             p=t["bait"];a[210:210+p.shape[0],200:200+p.shape[1]]=p
         return cv2.cvtColor(a,cv2.COLOR_GRAY2BGR)
-    def test_both_profiles_both_resolutions(self):
+    def test_both_profiles_fhd(self):
         for profile in ("legacy","compact"):
-            for size in ((1920,1080),(1360,768)):
+            for size in ((1920,1080),):
                 v=RefillVision();hits=v.scan(cv2.resize(self.fixture(profile),size))
                 self.assertEqual(v.profile,profile,(size,v.last_scores))
                 self.assertTrue({"inventory","storage","bait"}<=hits.keys(),(profile,size,v.last_scores))
                 self.assertGreaterEqual(hits["bait"][0],COMPACT_ROIS["bait"][0] if profile=="compact" else ROIS["bait"][0])
     def test_player_only_not_selected(self):
         for profile in ("legacy","compact"):
-            v=RefillVision();hits=v.scan(self.fixture(profile,bait=False))
+            v=RefillVision();hits=v.scan(cv2.resize(self.fixture(profile,bait=False),(1920,1080)))
             self.assertEqual(v.profile,profile);self.assertNotIn("bait",hits)
     def test_unverified_profile_no_bait(self):
         v=RefillVision();a=self.fixture()
         a[:114]=0
-        self.assertNotIn("bait",v.scan(a));self.assertEqual(v.profile,"unverified")
+        self.assertNotIn("bait",v.scan(cv2.resize(a,(1920,1080))));self.assertEqual(v.profile,"unverified")
     def test_ambiguous_profile_no_bait_or_storage(self):
         v=RefillVision();a=self.fixture("legacy");b=self.fixture("compact")
         a[:110]=np.maximum(a[:110],b[:110])
         # Legacy inventory begins at y=115, so keep both pairs.
-        hits=v.scan(a)
+        hits=v.scan(cv2.resize(a,(1920,1080)))
         self.assertEqual(v.profile,"ambiguous");self.assertNotIn("bait",hits);self.assertNotIn("storage",hits)
     def test_thresholds_unchanged(self):
-        v=RefillVision();v.scan(self.fixture())
+        v=RefillVision();v.scan(cv2.resize(self.fixture(),(1920,1080)))
         for k,d in v.last_scores.items():self.assertEqual(d["threshold"],THRESHOLDS[k])
     def test_offline_preview_unicode_and_window_crop(self):
         frame=cv2.resize(self.fixture(),(1920,1080))

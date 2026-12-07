@@ -11,11 +11,22 @@ REFILL_KEYS=("auto_refill_bait","refill_mode","refill_rounds","refill_minutes","
 ROIS={"inventory":(150,95,280,150),"storage":(650,95,750,155),"bait":(685,163,960,540),"take":(530,275,660,340),"modal_bait":(540,335,620,425),"max":(760,335,830,385),"confirm":(690,435,810,487),"maxed":(780,390,830,432)}
 THRESHOLDS={"inventory":.91,"storage":.91,"bait":.87,"take":.91,"modal_bait":.89,"max":.91,"confirm":.91,"maxed":.92}
 REFILL_TIMEOUT=10.0
+REFILL_CLIENT_SIZE=(1920,1080)
+# The verified FHD templates were sampled at half resolution. Retain that
+# fixed internal grid; never accept or stretch an arbitrary client size.
+REFILL_REFERENCE_SIZE=(960,540)
 TRUNK_STABLE_SAMPLES=5
 TEST_L_STABLE_SAMPLES=10
 
 class RefillError(RuntimeError):pass
 class RefillCancelled(Exception):pass
+
+def require_refill_fhd(width,height):
+    if (width,height)!=REFILL_CLIENT_SIZE:
+        raise RefillError(f'REFILL_FHD_REQUIRED: actual={width}x{height}; expected=1920x1080 game client')
+
+def is_refill_fhd(rect):
+    return (rect['width'],rect['height'])==REFILL_CLIENT_SIZE
 
 # Compact inventory reference: title-only patch (no player ID, names, or count).
 # The remaining templates are resized copies of the original approved assets.
@@ -39,7 +50,8 @@ class RefillVision:
         return {"score":round(float(score),5) if finite else None,"threshold":THRESHOLDS[name],"point":list(point),"matched":bool(passed),"roi":list(roi),"size":[t.shape[1],t.shape[0]]}
     def scan(self,frame):
         frame=validate_frame(frame,3,"REFILL_FRAME")
-        g=cv2.cvtColor(cv2.resize(frame,(960,540)),cv2.COLOR_BGR2GRAY)
+        require_refill_fhd(frame.shape[1],frame.shape[0])
+        g=cv2.cvtColor(cv2.resize(frame,REFILL_REFERENCE_SIZE),cv2.COLOR_BGR2GRAY)
         profiles={"legacy":(self.templates,ROIS),"compact":(self.compact_templates,COMPACT_ROIS)}
         anchors={p:{k:self._match(g,k,t[k],r[k]) for k in ("inventory","storage")} for p,(t,r) in profiles.items()}
         paired=[p for p,a in anchors.items() if all(d["matched"] for d in a.values())]

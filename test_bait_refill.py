@@ -22,13 +22,13 @@ class RefillTests(unittest.TestCase):
         self.assertFalse(DEFAULT["auto_refill_bait"]);self.assertEqual(DEFAULT["refill_rounds"],10)
         for data in ({"refill_mode":"bad"},{"refill_rounds":0},{"refill_minutes":121}):
             with self.assertRaises(ValueError):validate(data)
-    def test_vision_two_sizes(self):
+    def test_vision_fhd(self):
         v=RefillVision();p={"inventory":(180,115),"storage":(685,113),"bait":(711,185),"take":(568,301),"modal_bait":(563,359),"max":(784,355),"confirm":(727,452),"maxed":(795,403)}
         for state in ((),("inventory","storage","bait"),tuple(p)):
             a=np.zeros((540,960),np.uint8)
             for k in state:
                 x,y=p[k];t=v.templates[k];a[y:y+t.shape[0],x:x+t.shape[1]]=t
-            for size in ((1920,1080),(1360,768)):
+            for size in ((1920,1080),):
                 f=cv2.cvtColor(cv2.resize(a,size),cv2.COLOR_GRAY2BGR);hits=v.scan(f)
                 for k in state:self.assertIn(k,hits,(k,size,hits))
                 if not state:self.assertFalse(hits)

@@ -7,7 +7,7 @@ from refill_keyboard import RefillKeyboard
 import main
 
 OPEN={"inventory":(1,1),"storage":(2,2)}
-RECT=dict(left=0,top=0,width=1360,height=768)
+RECT=dict(left=0,top=0,width=1920,height=1080)
 
 class TrunkToggleTests(unittest.TestCase):
     def test_default_bounds_and_existing_config(self):
@@ -45,7 +45,7 @@ class TrunkToggleTests(unittest.TestCase):
         self.exercise([{}]+[OPEN]*TRUNK_STABLE_SAMPLES+[{},{}],test_l=False,expected="REFILL_TRUNK_CLOSED_OR_MARKERS_LOST")
     def test_duplicate_attempt_blocked_and_measured_hold(self):
         e=main.Engine(DEFAULT.copy(),queue.Queue());e.keys=Mock();e.stop=Mock();e.stop.is_set.return_value=False;e.stop.wait.return_value=False
-        cap=Mock();cap.grab.return_value=np.zeros((768,1360,4),np.uint8)
+        cap=Mock();cap.grab.return_value=np.zeros((1080,1920,4),np.uint8)
         def sequence(scan,key,click,guard,wait,log):
             scan();key("L");key("L")
         with patch.object(main,"refill_context",return_value=(RECT,False)),patch.object(main,"run_refill",side_effect=sequence),patch.object(main,"save_refill_debug",return_value=("x","y")):

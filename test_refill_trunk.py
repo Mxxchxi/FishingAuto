@@ -5,7 +5,7 @@ import main
 from bait_refill import run_refill,RefillError,RefillCancelled,RefillVision
 from settings import DEFAULT
 
-RECT=dict(left=0,top=0,width=1360,height=768)
+RECT=dict(left=0,top=0,width=1920,height=1080)
 class TrunkTests(unittest.TestCase):
     def test_trunk_not_open_separate_from_bait(self):
         for opened in (False,True):
@@ -31,7 +31,7 @@ class TrunkTests(unittest.TestCase):
     def test_key_hold_and_release(self):
         for cancel in (False,True):
             e=main.Engine(dict(DEFAULT,refill_input_method="Virtual Key",refill_hold_ms=150),queue.Queue());e.keys=Mock();e.stop=Mock();e.stop.is_set.return_value=False;e.stop.wait.return_value=cancel
-            cap=Mock();cap.grab.return_value=np.zeros((768,1360,4),np.uint8)
+            cap=Mock();cap.grab.return_value=np.zeros((1080,1920,4),np.uint8)
             def sequence(scan,key,click,guard,wait,log):
                 scan();key("L");return True
             with patch.object(main,"refill_context",return_value=(RECT,False)),patch.object(main,"run_refill",side_effect=sequence):
@@ -42,7 +42,7 @@ class TrunkTests(unittest.TestCase):
             e.stop.wait.assert_called_once_with(.150);e.keys.mouse.assert_not_called()
     def test_stale_target_after_geometry_change(self):
         e=main.Engine(DEFAULT.copy(),queue.Queue());e.keys=Mock()
-        cap=Mock();cap.grab.return_value=np.zeros((768,1360,4),np.uint8)
+        cap=Mock();cap.grab.return_value=np.zeros((1080,1920,4),np.uint8)
         new={**RECT,"left":200};calls=[0]
         def context(h,stop,previous,observe,log):
             calls[0]+=1

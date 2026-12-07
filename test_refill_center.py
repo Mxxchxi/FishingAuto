@@ -65,11 +65,11 @@ class RefillCenterTests(unittest.TestCase):
             self.assertFalse(any(x["kind"]=="countdown" for x in events))
     def test_live_test_adapter_idle_gate(self):
         import numpy as np
-        rect=dict(left=0,top=0,width=1360,height=768)
+        rect=dict(left=0,top=0,width=1920,height=1080)
         for state in ("mini","idle"):
             e=Engine(DEFAULT.copy(),queue.Queue());e.keys=Mock();e.stop=Mock();e.stop.wait.return_value=False;e.stop.is_set.return_value=False
             with patch.object(main,"find_refill_window",return_value=1),patch.object(main,"focus_refill_window") as focus,patch.object(main.U,"GetForegroundWindow",return_value=1),patch.object(main.U,"IsWindow",return_value=True),patch.object(main.U,"IsIconic",return_value=False),patch.object(main,"window_title",return_value="FiveM"),patch.object(main,"region",return_value=rect),patch("desktop_capture.DesktopCapture") as cap,patch.object(main,"Detector") as detector,patch.object(main,"RefillVision") as vision,patch.object(e,"refill_bait") as refill:
-                cap.return_value.__enter__.return_value.grab.return_value=np.zeros((768,1360,4),np.uint8)
+                cap.return_value.__enter__.return_value.grab.return_value=np.zeros((1080,1920,4),np.uint8)
                 detector.return_value.detect.return_value={"state":state};vision.return_value.scan.return_value={}
                 e.run_refill_test();focus.assert_called_once_with(1,e.stop)
                 if state=="idle":refill.assert_called_once_with(cap.return_value.__enter__.return_value,1,rect,vision.return_value,test=True)

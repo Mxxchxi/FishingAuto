@@ -17,6 +17,7 @@ class RefillPanel(ttk.Frame):
         self.surface=ScrollSurface(self);self.surface.pack(fill="both",expand=True)
         body=self.surface.body
         ttk.Label(body,text="REFILL CONTROL CENTER",foreground="#a78bfa",font=("Segoe UI",13,"bold")).pack(anchor="w",pady=(0,5))
+        ttk.Label(body,text="FHD STANDARD | Game client 1920 × 1080 only",style="Muted.TLabel",wraplength=270).pack(anchor="w",pady=(0,4))
         stats=ttk.Frame(body);stats.pack(fill="x");self.cards=[]
         for name,var in (("STATUS",self.status),("TOTAL REFILLS",self.total_text),("NEXT REFILL",self.next_text)):
             card=ttk.Frame(stats,style="Card.TFrame",padding=7);self.cards.append(card)

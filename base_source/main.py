@@ -10,7 +10,7 @@ from tkinter import ttk
 import cv2, numpy as np, mss
 from PIL import Image, ImageTk
 from detector import Detector, validate_frame
-from bait_refill import RefillSchedule, RefillVision, RefillError, RefillCancelled, run_refill, physical_point, score_summary, save_refill_debug
+from bait_refill import RefillSchedule, RefillVision, RefillError, RefillCancelled, run_refill, physical_point, score_summary, save_refill_debug, require_refill_fhd, is_refill_fhd
 from overlay import GameOverlay, captured_overlay
 from controls import Keys, BiteGate, INPUT, control_hold
 from refill_keyboard import RefillKeyboard
@@ -108,8 +108,7 @@ def refill_context(h,stop,previous,observe,log):
         recovered=True
     else:recovered=False
     current=region(h)
-    if current["width"]<640 or current["height"]<360 or abs(current["width"]/max(1,current["height"])-16/9)>.09:
-        raise RefillError("REFILL_CLIENT_UNSUPPORTED: "+str(current))
+    require_refill_fhd(current["width"],current["height"])
     changed=current!=previous
     if changed:
         log(f"REFILL_CLIENT_CHANGED: {previous} -> {current}")
@@ -193,6 +192,7 @@ class Engine:
             self.post("log","Refill: "+message);self.post("status","REFILLING BAIT | "+message)
             self.refill_event("phase",message=message)
         try:
+            require_refill_fhd(rect['width'],rect['height'])
             ok=run_refill(scan,key,click,guard,wait,log,trunk_only=True) if trunk_only else run_refill(scan,key,click,guard,wait,log)
             self.refill_event("end",test=test,trunk_only=trunk_only,result="PASS" if ok else "CANCELLED",message=("Trunk verified; left open for inspection" if trunk_only else "UI sequence complete; quantity not verified") if ok else "Stopped by user")
             return ok
@@ -222,7 +222,8 @@ class Engine:
             if U.GetForegroundWindow()!=h or not U.IsWindow(h) or U.IsIconic(h) or self.cfg["window"].strip().casefold() not in title.casefold() or "fishingauto" in title.casefold():raise RefillError("REFILL_TEST_GAME_NOT_FOCUSED")
             self.refill_event("diagnostic",message="Game foreground verified")
             rect=region(h)
-            if rect["width"]<640 or rect["height"]<360 or abs(rect["width"]/max(1,rect["height"])-16/9)>.09:raise RefillError("REFILL_TEST_UNSUPPORTED_CLIENT")
+            require_refill_fhd(rect["width"],rect["height"])
+            self.refill_event("diagnostic",message="FHD game client verified: 1920x1080 (physical pixels)")
             from desktop_capture import DesktopCapture
             with DesktopCapture() as cap:
                 detector=Detector(self.cfg);vision=RefillVision()
@@ -322,7 +323,10 @@ class Engine:
                         elif active and now-last_mini>cfg['result_timeout']:
                             self.unknown+=1;active=False;self.post('log','Result not recognized; counted as unknown, not a confirmed failure')
                             if not cfg['auto_recovery'] or not cfg['auto_restart']:self.stop.set()
-                        if refill.ready(s,active,now) and not self.stop.is_set():
+                        if refill.enabled and not is_refill_fhd(rect):
+                            # Defer only refill; do not block the original auto-restart logic.
+                            refill.interrupt()
+                        if is_refill_fhd(rect) and refill.ready(s,active,now) and not self.stop.is_set():
                             self.post('stats',(self.success,self.fail,self.unknown,int(now-self.started)))
                             if not self.refill_bait(cap,h,rect,vision):break
                             refill.finished(time.monotonic());last_wait=time.monotonic();last_start=last_wait;sent_start=False
@@ -336,7 +340,9 @@ class Engine:
                     self.latest=(h,rect,r,action,time.monotonic())
                     # Count only recognized results; unrecognized results remain unknown.
                     if now-last_preview>.15:
-                        if refill.enabled:
+                        if refill.enabled and not is_refill_fhd(rect):
+                            self.refill_event('schedule',next='FHD required')
+                        elif refill.enabled:
                             remaining=max(0,refill.rounds-refill.count) if refill.mode=='round' else max(0,int(refill.seconds-(now-refill.last)+.999))
                             self.refill_event('schedule',next='After safe round' if refill.due or remaining==0 else f'{remaining} Rounds' if refill.mode=='round' else f'{remaining//60}m {remaining%60:02}s')
                         else:self.refill_event('schedule',next='—')
