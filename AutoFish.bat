@@ -26,23 +26,6 @@ try {
     $releases=Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=100" -Headers @{'User-Agent'='FishingAuto-Launcher';'Accept'='application/vnd.github+json';'Cache-Control'='no-cache'} -TimeoutSec 30
     $release=@($releases | Where-Object { -not $_.draft -and (-not $desktopOnly -or $_.tag_name -match '^v1\.\d{2,}$') -and $_.tag_name -match '^v\d+\.\d+(\.\d+)?$' -and ([version]($_.tag_name.Substring(1))) -ge [version]'1.9.6' -and @($_.assets.name) -contains (Get-Asset $_.tag_name) -and @($_.assets.name) -contains 'SHA256SUMS.txt' } | Sort-Object { [version]($_.tag_name.Substring(1)) } -Descending)[0]
     if(-not $release){
-        if($desktopOnly -and $env:FA_DESKTOP_DIR){
-            $folders=@($env:FA_DESKTOP_DIR, (Join-Path $env:FA_DESKTOP_DIR 'FishingAuto'))
-            $folders+=@(Get-ChildItem -LiteralPath $env:FA_DESKTOP_DIR -Directory |
-                Where-Object {$_.Name -match '^FishingAuto_V1\.\d{2,}$'} |
-                Sort-Object {[version]($_.Name.Substring('FishingAuto_V'.Length))} -Descending |
-                ForEach-Object {$_.FullName})
-            foreach($folder in $folders){
-                $local=Join-Path $folder 'FishingAuto.exe'
-                $runtime=Join-Path $folder '_internal'
-                if((Test-Path -LiteralPath $local -PathType Leaf) -and (Test-Path -LiteralPath $runtime -PathType Container)){
-                    Write-Host '[RUN] Local FishingAuto executable'
-                    $proc=Start-Process -FilePath $local -WorkingDirectory $folder -Wait -PassThru
-                    exit $proc.ExitCode
-                }
-            }
-            throw 'No desktop release on GitHub. Extract FishingAuto first, then place AutoFish.exe beside FishingAuto.exe or beside its extracted folder.'
-        }
         throw 'No compatible licensed release published yet.'
     }
     $tag=$release.tag_name
