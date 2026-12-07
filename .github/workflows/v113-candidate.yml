@@ -23,4 +23,5 @@ jobs:
           path: |
             dist/FishingAuto_V1.13_candidate.zip
             dist/CANDIDATE_SHA256.txt
+            dist/guide-proof/
           if-no-files-found: error

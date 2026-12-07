@@ -26,7 +26,12 @@ with tempfile.TemporaryDirectory() as t:
     assert binary.is_file() and (package/"_internal"/"assets"/"SHA256SUMS.json").is_file()
     subprocess.check_call([str(binary),"--verify-install"],cwd=package,timeout=60)
     (package/"VERSION.txt").write_text(VERSION+"\n",encoding="ascii")
+    subprocess.check_call([sys.executable,str(ROOT/"manual_capture.py"),str(app),str(package)],cwd=ROOT,timeout=180)
+    for lang in ("TH","EN"):
+        for filename in (f"UserGuide_{lang}.pdf",f"QuickStart_{lang}.png"):
+            assert (package/"docs"/filename).stat().st_size>1000
     (package/"README.txt").write_text("V"+VERSION+" DEVELOPMENT CANDIDATE - not approved for customer release. Extract entire ZIP. Double click FishingAuto.exe. License required. Data in %LOCALAPPDATA%\\FishingAuto.\n",encoding="utf-8")
+    shutil.copyfile(ROOT/"CHANGELOG_V1.13.md",package/"CHANGELOG.txt")
     target=out/f"FishingAuto_V{VERSION}_candidate.zip"
     with zipfile.ZipFile(target,"w",zipfile.ZIP_DEFLATED) as z:
         for f in package.rglob("*"):
@@ -34,3 +39,8 @@ with tempfile.TemporaryDirectory() as t:
     with zipfile.ZipFile(target) as z:assert z.testzip() is None
     (out/"CANDIDATE_SHA256.txt").write_text(hashlib.sha256(target.read_bytes()).hexdigest()+"  "+target.name+"\n",encoding="ascii")
     print("EXE_BYTES",binary.stat().st_size,"ZIP_BYTES",target.stat().st_size)
+    print("CANDIDATE_SHA256",hashlib.sha256(target.read_bytes()).hexdigest())
+    # Retain guide proof as a separate CI artifact for visual review.
+    proof=out/"guide-proof"
+    if proof.exists():shutil.rmtree(proof)
+    shutil.copytree(package/"docs",proof)
