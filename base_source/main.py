@@ -16,6 +16,7 @@ from controls import Keys, BiteGate, INPUT, control_hold
 from refill_keyboard import RefillKeyboard
 
 ROOT=Path(__file__).parent
+from app_storage import config_path, atomic_json, read_config
 from settings import DEFAULT, RANGES, ADVANCED, validate
 U=C.WinDLL("user32", use_last_error=True)
 U.SendInput.argtypes=[W.UINT,C.POINTER(INPUT),C.c_int]
@@ -366,7 +367,7 @@ class Engine:
 class App:
     def __init__(self):
         self.root=tk.Tk();self.root.title('FishingAuto V1.6');self.root.geometry('880x960');self.q=queue.Queue();self.engine=None;self.worker=None;self.cfg=DEFAULT.copy()
-        try:self.cfg.update(json.loads((ROOT/'config.json').read_text()))
+        try:self.cfg.update(read_config(config_path(ROOT)))
         except (OSError,ValueError):pass
         self.advanced=None;self.overlay=None;self.overlay_failed=False
         self.vars={};body=ttk.Frame(self.root,padding=14);body.pack(fill='both',expand=True)
@@ -406,7 +407,7 @@ class App:
     def save(self):
         try:
             candidate=validate({k:v.get() for k,v in self.vars.items()})
-            (ROOT/'config.json').write_text(json.dumps(candidate,indent=2));self.cfg=candidate;self.write('Settings saved (applies on next start)');return True
+            atomic_json(config_path(ROOT),candidate);self.cfg=candidate;self.write('Settings saved (applies on next start)');return True
         except Exception as e:
             self.write(f'Invalid settings: {e}')
             from tkinter import messagebox

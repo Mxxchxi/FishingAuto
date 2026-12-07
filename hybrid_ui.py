@@ -17,6 +17,9 @@ from refill_panel import RefillPanel
 from settings import validate
 from adaptive_display import AdaptiveDisplay
 from responsive_ui import ScrollSurface, grid_flow, columns_for
+from app_storage import config_path, read_config, data_dir
+from app_logging import LogStore
+from log_viewer import LogViewer
 BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
 def install(App, root_path):
     original_poll=App.poll
@@ -82,7 +85,7 @@ def install(App, root_path):
         self.root=tk.Tk(); self.root.title(f"FishingAuto V{VERSION} | FishFisfSnakeSnake Studio")
         self.display_layout=AdaptiveDisplay(self.root,"user",(1060,760),(640,460)); self.root.configure(bg=BG)
         self.q=queue.Queue(); self.engine=None; self.worker=None; self.cfg=DEFAULT.copy();self.refill_testing=False;self.starting=False
-        try: self.cfg.update(json.loads((root_path/"config.json").read_text()))
+        try: self.cfg.update(read_config(config_path(root_path)))
         except (OSError,ValueError): pass
         self.graph_path=pathlib.Path(os.environ.get("LOCALAPPDATA",str(root_path)))/"FishingAuto"/"graph_settings.json"
         try: prefs=json.loads(self.graph_path.read_text(encoding="utf-8"))
@@ -234,7 +237,9 @@ def install(App, root_path):
         self.overlay_opacity.trace_add("write",lambda *_:self.opacity_text.set(f"{self.overlay_opacity.get()}%"))
         self.opacity_scale=ttk.Scale(combined,from_=20,to=100,variable=self.overlay_opacity,style="Overlay.Horizontal.TScale",command=lambda v:self.apply_graph_display())
         self.opacity_scale.pack(fill="x",pady=(2,0))
-        self.log=tk.Text(logs,bg="#151a2b",fg=FG,insertbackground=FG,wrap="word",height=12); self.log.pack(fill="both",expand=True)
+        self.log_store=LogStore(data_dir()/"logs"/"diagnostic.log")
+        self.log_viewer=LogViewer(logs,self.log_store);self.log_viewer.pack(fill="both",expand=True);self.log=self.log_viewer.text
+        self.root.bind("<Destroy>",lambda e:self.log_store.close() if e.widget is self.root else None,add="+")
         self.old={121:False}; self.poll_after=self.root.after(40,self.poll); self.root.protocol("WM_DELETE_WINDOW",self.close)
         def cancel_poll(event):
             if event.widget is self.root and self.poll_after is not None:
@@ -395,6 +400,9 @@ def install(App, root_path):
     def close(self):
         self.display_layout.save()
         original_close(self)
+    def write(self,message,source=None,level=None):
+        self.log_store.add(message,source,level)
+    App.write=write
     App.close=close
     App.start_refill_test=start_refill_test
     App.save=save

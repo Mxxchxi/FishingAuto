@@ -1,0 +1,26 @@
+name: V1.13 Candidate QA
+on:
+  push:
+    branches: [v1.13-development]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - run: python -m pip install -r base_source/requirements.txt -r base_source/requirements-input.txt "pyinstaller>=6.11,<7"
+      - run: python -m unittest -v test_key_file test_admin_name test_fusion_admin test_adaptive_display
+      - run: python build_v13.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FishingAuto-V1.13-development-candidate
+          path: |
+            dist/FishingAuto_V1.13_candidate.zip
+            dist/CANDIDATE_SHA256.txt
+          if-no-files-found: error

@@ -1,0 +1,36 @@
+"""Build an onedir Windows x64 candidate from the regression-tested source package."""
+import hashlib,os,shutil,subprocess,sys,tempfile,zipfile,json
+from pathlib import Path
+from PIL import Image,ImageDraw
+from release_version import VERSION
+from versioning import release_tag
+ROOT=Path(__file__).resolve().parent
+if sys.platform!="win32" or sys.maxsize<=2**32:raise SystemExit("Windows x64 build environment required")
+release_tag(VERSION)
+out=ROOT/"dist";out.mkdir(exist_ok=True)
+subprocess.check_call([sys.executable,str(ROOT/"build_v19.py")],cwd=ROOT)
+with tempfile.TemporaryDirectory() as t:
+    temp=Path(t)
+    with zipfile.ZipFile(out/"FishingAuto.zip") as z:z.extractall(temp)
+    app=temp/"FishingAuto"
+    icon=temp/"FishingAuto.ico"
+    im=Image.new("RGBA",(256,256),"#10131f");d=ImageDraw.Draw(im);d.rounded_rectangle((14,14,242,242),radius=48,fill="#6946bd")
+    d.line([(55,128),(110,70),(190,128),(110,186),(55,128)],fill="white",width=12);d.ellipse((139,109,159,129),fill="white");d.polygon([(55,128),(22,91),(22,165)],fill="white")
+    im.save(icon,sizes=[(16,16),(32,32),(48,48),(128,128),(256,256)])
+    major,minor=map(int,VERSION.split("."))
+    vf=temp/"version.txt"
+    vf.write_text(f"""VSVersionInfo(ffi=FixedFileInfo(filevers=({major},{minor},0,0),prodvers=({major},{minor},0,0),mask=0x3f,flags=0,OS=0x40004,fileType=0x1,subtype=0,date=(0,0)),kids=[StringFileInfo([StringTable('040904B0',[StringStruct('FileDescription','FishingAuto'),StringStruct('FileVersion','{VERSION}'),StringStruct('ProductVersion','{VERSION}'),StringStruct('ProductName','FishingAuto'),StringStruct('OriginalFilename','FishingAuto.exe')])]),VarFileInfo([VarStruct('Translation',[1033,1200])])])""",encoding="utf-8")
+    dist=temp/"packed"
+    subprocess.check_call([sys.executable,"-m","PyInstaller","--noconfirm","--clean","--onedir","--windowed","--name","FishingAuto","--icon",str(icon),"--version-file",str(vf),"--distpath",str(dist),"--workpath",str(temp/"work"),"--specpath",str(temp),"--paths",str(app),"--add-data",str(app/"assets")+";assets","--hidden-import","pyautogui","--hidden-import","pydirectinput","--hidden-import","pynput.keyboard._win32","--hidden-import","pynput.mouse._win32",str(app/"desktop_entry.py")],cwd=app)
+    package=dist/"FishingAuto";binary=package/"FishingAuto.exe"
+    assert binary.is_file() and (package/"_internal"/"assets"/"SHA256SUMS.json").is_file()
+    subprocess.check_call([str(binary),"--verify-install"],cwd=package,timeout=60)
+    (package/"VERSION.txt").write_text(VERSION+"\n",encoding="ascii")
+    (package/"README.txt").write_text("V"+VERSION+" DEVELOPMENT CANDIDATE - not approved for customer release. Extract entire ZIP. Double click FishingAuto.exe. License required. Data in %LOCALAPPDATA%\\FishingAuto.\n",encoding="utf-8")
+    target=out/f"FishingAuto_V{VERSION}_candidate.zip"
+    with zipfile.ZipFile(target,"w",zipfile.ZIP_DEFLATED) as z:
+        for f in package.rglob("*"):
+            if f.is_file():z.write(f,Path("FishingAuto_V"+VERSION)/f.relative_to(package))
+    with zipfile.ZipFile(target) as z:assert z.testzip() is None
+    (out/"CANDIDATE_SHA256.txt").write_text(hashlib.sha256(target.read_bytes()).hexdigest()+"  "+target.name+"\n",encoding="ascii")
+    print("EXE_BYTES",binary.stat().st_size,"ZIP_BYTES",target.stat().st_size)

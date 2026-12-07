@@ -52,12 +52,7 @@ class RefillPanel(ttk.Frame):
         self.stop_button=ttk.Button(right,text="Stop Test / F10",style="Stop.TButton",command=app.stop);self.stop_button.pack(fill="x")
         ttk.Label(right,textvariable=self.test_text,style="Muted.TLabel",wraplength=250).pack(anchor="w",pady=4)
         ttk.Label(right,text="ทดสอบจริง 1 ครั้ง: โปรแกรมสลับเข้าเกมเอง ให้ปิด Inventory ก่อนทดสอบ",style="Muted.TLabel",wraplength=240).pack(anchor="w")
-        logcard=ttk.Frame(body,style="Card.TFrame",padding=7);logcard.pack(fill="x",pady=4)
-        ttk.Label(logcard,text="REFILL LOG",style="Muted.TLabel",font=("Segoe UI",10,"bold")).pack(anchor="w")
-        ttk.Label(logcard,text="Error images saved locally: FishingAuto / refill_debug (last error only)",style="Muted.TLabel",wraplength=260).pack(anchor="w")
-        lf=ttk.Frame(logcard,style="Card.TFrame");lf.pack(fill="x")
-        self.log=tk.Text(lf,height=6,width=35,bg="#151a2b",fg="#e8e9f4",wrap="word",state="disabled")
-        scroll=ttk.Scrollbar(lf,orient="vertical",command=self.log.yview);scroll.pack(side="right",fill="y");self.log.pack(fill="both",expand=True);self.log.configure(yscrollcommand=scroll.set)
+        ttk.Label(body,text="Diagnostics are in Logs; last error image is saved locally.",style="Muted.TLabel",wraplength=280).pack(anchor="w",pady=4)
         grid_flow(stats,self.cards,3,2,2);grid_flow(middle,self.sections,2,2,2)
         def reflow(w,h):
             grid_flow(stats,self.cards,columns_for(w-8,self.cards,3),2,2)
@@ -80,9 +75,7 @@ class RefillPanel(ttk.Frame):
         for w in (self.test_button,self.test_l_button,self.preview_button):w.state(["disabled"] if alive or starting or not license_allowed else ["!disabled"])
         self.stop_button.state(["!disabled"] if testing and alive else ["disabled"])
     def append(self,message):
-        self.log.configure(state="normal");self.log.insert("end",message+"\n")
-        if int(self.log.index("end-1c").split(".")[0])>201:self.log.delete("1.0","2.0")
-        self.log.see("end");self.log.configure(state="disabled")
+        self.app.write(message,"Refill")
     def event(self,data):
         kind=data["kind"]
         if kind=="schedule":

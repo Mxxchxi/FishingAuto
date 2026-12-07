@@ -15,7 +15,7 @@ class RefillCenterTests(unittest.TestCase):
                 try:
                     a.tabs.select(a.refill_page);a.root.update();p=a.refill_panel
                     self.assertEqual([a.tabs.tab(x,"text") for x in a.tabs.tabs()],["Dashboard","Settings","Refill","Overlay","Logs"])
-                    for w in [p.switch,*p.controls.values(),p.test_button,p.test_l_button,p.preview_button,p.stop_button,p.save_button,p.reset_button,p.log]:
+                    for w in [p.switch,*p.controls.values(),p.test_button,p.test_l_button,p.preview_button,p.stop_button,p.save_button,p.reset_button]:
                         reveal(p.surface.canvas,w)
                         c=p.surface.canvas
                         self.assertTrue(w.winfo_ismapped(),(scale,str(w)))
@@ -46,7 +46,7 @@ class RefillCenterTests(unittest.TestCase):
             p=a.refill_panel
             p.event(dict(kind="begin",test=True));p.event(dict(kind="focus",message="Activating game"))
             self.assertEqual(p.status.get(),"FOCUSING GAME")
-            p.event(dict(kind="diagnostic",message="bait=0.82/0.87 MISS"));self.assertIn("bait=0.82",p.log.get("1.0","end"))
+            p.event(dict(kind="diagnostic",message="bait=0.82/0.87 MISS"));self.assertTrue(any("bait=0.82" in r[3] for r in a.log_store.snapshot()[1]))
             p.event(dict(kind="phase",message="MAX verified"));self.assertEqual(p.sequence[4].get(),"ACTIVE")
             p.event(dict(kind="end",test=True,result="PASS",message="UI complete"));self.assertEqual(p.total,1);self.assertEqual(p.tests,1)
             p.event(dict(kind="begin",test=False));p.event(dict(kind="end",test=False,result="FAIL",message="timeout"));self.assertEqual(p.total,1)
