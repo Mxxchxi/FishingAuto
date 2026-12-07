@@ -4,6 +4,7 @@ from tkinter import ttk
 from responsive_ui import ScrollSurface, grid_flow, columns_for
 from bait_refill import REFILL_KEYS
 from settings import DEFAULT, REFILL_METHODS
+from refill_preview import open_preview
 
 STEPS=("Open inventory (L)","Verify trunk open","Detect worm bait / double click","Verify Take Item / click MAX","Verify MAX / click CONFIRM","Verify confirm / close inventory","Inventory closed")
 PHASES={"Open inventory (L)":0,"Trunk open verified":1,"Worm bait located":2,"Take Item verified":3,"MAX verified":4,"Confirm accepted by UI; transferred quantity not verified":5,"Refill sequence completed":6}
@@ -46,6 +47,7 @@ class RefillPanel(ttk.Frame):
         self.test_button=ttk.Button(right,text="Test Refill",style="Accent.TButton",command=app.start_refill_test);self.test_button.pack(fill="x",pady=(5,2))
         self.test_l_button=ttk.Button(right,text="Test L",command=lambda:app.start_refill_test(trunk_only=True));self.test_l_button.pack(fill="x",pady=2)
         ttk.Label(right,text="Test L: กด L ครั้งเดียว ตรวจสถานะท้ายรถต่อเนื่อง แล้วหยุด ไม่เติมเหยื่อ",style="Muted.TLabel",wraplength=240).pack(anchor="w")
+        self.preview_button=ttk.Button(right,text="Offline Detection Preview",command=lambda:open_preview(app.root));self.preview_button.pack(fill="x",pady=2)
         self.stop_button=ttk.Button(right,text="Stop Test / F10",style="Stop.TButton",command=app.stop);self.stop_button.pack(fill="x")
         ttk.Label(right,textvariable=self.test_text,style="Muted.TLabel",wraplength=250).pack(anchor="w",pady=4)
         ttk.Label(right,text="ทดสอบจริง 1 ครั้ง: โปรแกรมสลับเข้าเกมเอง ให้ปิด Inventory ก่อนทดสอบ",style="Muted.TLabel",wraplength=240).pack(anchor="w")
@@ -74,7 +76,7 @@ class RefillPanel(ttk.Frame):
                 self.next_text.set((self.app.vars["refill_rounds"].get()+" Rounds" if mode=="round" else self.app.vars["refill_minutes"].get()+" Min") if enabled else "—")
             except tk.TclError:self.next_text.set("—")
     def update_buttons(self,alive,testing,license_allowed,starting):
-        for w in (self.test_button,self.test_l_button):w.state(["disabled"] if alive or starting or not license_allowed else ["!disabled"])
+        for w in (self.test_button,self.test_l_button,self.preview_button):w.state(["disabled"] if alive or starting or not license_allowed else ["!disabled"])
         self.stop_button.state(["!disabled"] if testing and alive else ["disabled"])
     def append(self,message):
         self.log.configure(state="normal");self.log.insert("end",message+"\n")

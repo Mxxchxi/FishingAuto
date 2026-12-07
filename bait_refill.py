@@ -1,5 +1,5 @@
 """Opt-in refill workflow. All input uses normal Win32 controls; no game memory access."""
-import time, json, os
+import time, json, os, base64, zlib
 from pathlib import Path
 from datetime import datetime, timezone
 import cv2
@@ -17,25 +17,55 @@ TEST_L_STABLE_SAMPLES=10
 class RefillError(RuntimeError):pass
 class RefillCancelled(Exception):pass
 
+# Compact inventory reference: title-only patch (no player ID, names, or count).
+# The remaining templates are resized copies of the original approved assets.
+COMPACT_SCALE=.71
+COMPACT_TITLE="eJxNks1rE0EYxv8UzWbnfWdmN7ubD+ul9QP0pHHRi4cYI2KkNvEmvRSrRU8hUbqJInirVhA9mYAeVKyiMYlYrESlSKW2F2mrtlDTzUfx3Y0Hn8MMM8zvnXeeZwAAmMpQckQE/E+cJLRILGxahiaElCE1QAIPYAyFxhBAIPcpOutDQlqxiGGZuhRChGDnDgLwanp0lA86iWs2RvNnJ4tO4ej1A+L8pfFisZgTF26VzugXb5ScY4WEtPPhIODi3WrrVLydff8M0puX3bJTyPRe6eXm+L1uJVdq3X/SytSWnIW56a8Dcw8VhYCp6sbyaTcz8Xvo8Yf41jmAVHd9stLkR9ojfP7RroGFcr0urqzuW3mxulcJMA+ovXvjZves5dYm7K1er5Z0b/9qfOJxdwQXp2Ox2ef1pdL3GZHvOWofeF07uNLNyMqPn0O2O4yQdE9OdZrgAS+/7D++frO+/GAzKVOdE0FqiX27U33LxtpZPd19Cra7vb0x1kns/vxRPfRnmB+e77Srg42GMTujp9qpgPcGVFVyFlEjS1XgSB578u32jA1HTMvSKQgMCUVRGDJAig6ASwTO/VyQNv2REpFW1DAoCCm4DBEAfTEGVALw37J/gzdzzYqahhmSRAgzGFSoi369PkBFwb+UwqZdalCaBBje5xDcVBXlL2H50LM="
+COMPACT_ROIS={k:tuple(round(v*COMPACT_SCALE) for v in r) for k,r in ROIS.items()}
+COMPACT_ROIS.update(inventory=(100,65,205,110),storage=(475,65,550,110),bait=(485,114,861,465))
+# Keep the player inventory outside both bait ROIs. Modal regions are scaled
+# hypotheses, not confirmed on a compact Take Item screenshot.
 class RefillVision:
-    def __init__(self):self.templates=load();self.last_scores={}
+    def __init__(self):
+        self.templates=load()
+        self.compact_templates={k:cv2.resize(t,None,fx=COMPACT_SCALE,fy=COMPACT_SCALE,interpolation=cv2.INTER_AREA) for k,t in self.templates.items()}
+        self.compact_templates["inventory"]=np.frombuffer(zlib.decompress(base64.b64decode(COMPACT_TITLE)),np.uint8).reshape(12,49)
+        self.last_scores={};self.profile_scores={};self.profile="none"
+    def _match(self,g,name,t,roi):
+        x,y,x2,y2=roi
+        _,score,_,loc=cv2.minMaxLoc(cv2.matchTemplate(g[y:y2,x:x2],t,cv2.TM_CCOEFF_NORMED))
+        point=(x+loc[0]+t.shape[1]//2,y+loc[1]+t.shape[0]//2)
+        finite=bool(np.isfinite(score));passed=finite and score>=THRESHOLDS[name]
+        return {"score":round(float(score),5) if finite else None,"threshold":THRESHOLDS[name],"point":list(point),"matched":bool(passed),"roi":list(roi),"size":[t.shape[1],t.shape[0]]}
     def scan(self,frame):
         frame=validate_frame(frame,3,"REFILL_FRAME")
         g=cv2.cvtColor(cv2.resize(frame,(960,540)),cv2.COLOR_BGR2GRAY)
-        hits={};self.last_scores={}
-        for name,(x,y,x2,y2) in ROIS.items():
-            t=self.templates[name]
-            _,score,_,loc=cv2.minMaxLoc(cv2.matchTemplate(g[y:y2,x:x2],t,cv2.TM_CCOEFF_NORMED))
-            point=(x+loc[0]+t.shape[1]//2,y+loc[1]+t.shape[0]//2)
-            finite=bool(np.isfinite(score));passed=finite and score>=THRESHOLDS[name]
-            self.last_scores[name]={"score":round(float(score),5) if finite else None,"threshold":THRESHOLDS[name],"point":list(point),"matched":bool(passed),"roi":[x,y,x2,y2]}
-            if passed:hits[name]=point
+        profiles={"legacy":(self.templates,ROIS),"compact":(self.compact_templates,COMPACT_ROIS)}
+        anchors={p:{k:self._match(g,k,t[k],r[k]) for k in ("inventory","storage")} for p,(t,r) in profiles.items()}
+        paired=[p for p,a in anchors.items() if all(d["matched"] for d in a.values())]
+        # Do not combine an inventory from one profile with storage/bait from another.
+        if len(paired)==1:chosen=paired[0]
+        elif len(paired)>1:chosen="legacy"
+        else:
+            chosen=max(profiles,key=lambda p:(sum(d["matched"] for d in anchors[p].values()),max((d["score"] or 0) for d in anchors[p].values()))) if any(d["matched"] for a in anchors.values() for d in a.values()) else "legacy"
+        t,r=profiles[chosen]
+        self.last_scores={**anchors[chosen],**{k:self._match(g,k,t[k],r[k]) for k in r if k not in anchors[chosen]}}
+        self.profile_scores={p:a for p,a in anchors.items()}
+        self.profile_scores[chosen]=self.last_scores
+        self.profile=chosen if len(paired)==1 else "ambiguous" if len(paired)>1 else "unverified"
+        hits={k:tuple(d["point"]) for k,d in self.last_scores.items() if d["matched"]}
+        if len(paired)!=1:
+            # Preserve inventory recognition (including after Confirm) and
+            # modal markers for safe closure checks, but suppress bait/Storage
+            # when profile evidence is ambiguous.
+            hits.pop("bait",None)
+            if len(paired)>1:hits.pop("storage",None)
         return hits
 
 def score_summary(scores):
     return " | ".join(f"{name}={d['score']}/{d['threshold']} {'OK' if d['matched'] else 'MISS'} @ {tuple(d['point'])}" for name,d in scores.items())
 
-def save_refill_debug(frame,scores,rect,reason,directory=None):
+def save_refill_debug(frame,scores,rect,reason,directory=None,profile=None):
     """Local, bounded diagnostics. Never capture a new frame on failure."""
     frame=validate_frame(frame,3,"REFILL_DEBUG_FRAME")
     folder=Path(directory) if directory is not None else Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"FishingAuto"/"refill_debug"
@@ -45,6 +75,7 @@ def save_refill_debug(frame,scores,rect,reason,directory=None):
     if not ok:raise OSError("PNG encoding failed")
     tmp=image.with_suffix(".tmp");tmp.write_bytes(encoded.tobytes());os.replace(tmp,image)
     data={"time_utc":datetime.now(timezone.utc).isoformat(),"reason":str(reason),"client_rect":dict(rect),"frame_size":[frame.shape[1],frame.shape[0]],"reference_size":[960,540],"scores":scores,"image":image.name}
+    if profile is not None:data["profile"]=profile
     tmp=metadata.with_suffix(".tmp");tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding="utf-8");os.replace(tmp,metadata)
     return image,metadata
 

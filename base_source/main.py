@@ -155,7 +155,7 @@ class Engine:
 
             now=time.monotonic()
             if now-last_report>=1.0:
-                self.refill_event("diagnostic",message=score_summary(last_scores));last_report=now
+                self.refill_event("diagnostic",message=f"Profile: {getattr(vision, 'profile', 'unknown')} | "+score_summary(last_scores));last_report=now
             return hits
         def key(name):
             nonlocal l_attempts
@@ -199,7 +199,7 @@ class Engine:
         except Exception as exc:
             if last_frame is not None:
                 try:
-                    image,meta=save_refill_debug(last_frame,last_scores,last_rect,exc)
+                    image,meta=save_refill_debug(last_frame,last_scores,last_rect,exc,profile=getattr(vision,"profile","unknown"))
                     message="Debug saved locally: "+str(image)+" | "+str(meta)
                     self.refill_event("diagnostic",message=score_summary(last_scores));self.refill_event("diagnostic",message=message);self.post("log",message)
                 except Exception as debug_exc:self.post("log","Refill debug write failed: "+str(debug_exc))
