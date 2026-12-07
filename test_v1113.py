@@ -77,5 +77,5 @@ class DpiLayoutTests(unittest.TestCase):
                             self.assertTrue(p.footer.winfo_ismapped(),(percent,size))
                             self.assertLessEqual(p.save_button.winfo_rootx()+p.save_button.winfo_width(),p.footer.winfo_rootx()+p.footer.winfo_width()+2,(percent,size))
                             self.assertLessEqual(p.right.winfo_rootx()+p.right.winfo_width(),p.canvas.winfo_rootx()+p.canvas.winfo_width()+2,(percent,size))
-                            self.assertEqual(len(p.entries),11)
+                            self.assertEqual(set(p.entries),set(KEYS))
                     finally:a.root.destroy()
