@@ -99,12 +99,9 @@ class AppearanceManager:
         self.tab_names=[(x,app.tabs.tab(x,"text")) for x in app.tabs.tabs()]
         box=ttk.Frame(parent,style="Card.TFrame",padding=5);box.pack(fill="x",pady=(0,4))
         self.panel=box
-        self.lang_var=tk.StringVar(value=self.language);self.theme_var=tk.StringVar(value=self.theme)
-        ttk.Label(box,text="Language & Appearance",style="Muted.TLabel").grid(row=0,column=0,columnspan=4,sticky="w")
-        ttk.Label(box,text="Language",style="Card.TLabel").grid(row=1,column=0,sticky="w")
-        l=ttk.Combobox(box,textvariable=self.lang_var,values=("TH","EN"),state="readonly",width=5);l.grid(row=1,column=1,sticky="ew",padx=3);l.bind("<<ComboboxSelected>>",lambda e:self.change(language=self.lang_var.get()))
-        ttk.Label(box,text="Theme",style="Card.TLabel").grid(row=1,column=2,sticky="w")
-        t=ttk.Combobox(box,textvariable=self.theme_var,values=tuple(THEMES),state="readonly",width=13);t.grid(row=1,column=3,sticky="ew",padx=3);t.bind("<<ComboboxSelected>>",lambda e:self.change(theme=self.theme_var.get()))
+        self.theme_var=tk.StringVar(value=self.theme)
+        ttk.Label(box,text="Theme",style="Card.TLabel").grid(row=1,column=0,sticky="w")
+        t=ttk.Combobox(box,textvariable=self.theme_var,values=tuple(THEMES),state="readonly",width=13);t.grid(row=1,column=1,columnspan=3,sticky="ew",padx=3);t.bind("<<ComboboxSelected>>",lambda e:self.change(theme=self.theme_var.get()))
         self.swatch=tk.Label(box,text="Accent Color",padx=4);self.swatch.grid(row=2,column=0,sticky="ew",pady=2)
         ttk.Button(box,text="Choose Color",command=self.pick).grid(row=2,column=1,sticky="ew")
         ttk.Button(box,text="Reset to Default",command=self.reset).grid(row=2,column=2,columnspan=2,sticky="ew")
@@ -170,6 +167,7 @@ class AppearanceManager:
             except tk.TclError:pass
         for x,s in self.tab_names:self.app.tabs.tab(x,text=self.tr(s))
         for _,_,sync in self.mirrors:sync()
+        self.app.language_button.configure(text="EN" if self.language=="TH" else "TH")
         self.swatch.configure(bg=accent,fg=readable(accent))
         from modern_ui import install_toggle_style
         install_toggle_style(self.root,self.styles,existing=self.app.toggle_images,palette=m)
@@ -178,6 +176,8 @@ class AppearanceManager:
         self.app.pro_settings.refresh()
         self.app.log_viewer.translate=self.tr
         self.app.log_viewer.refresh(True)
+    def toggle_language(self):
+        self.change(language="EN" if self.language=="TH" else "TH")
     def change(self,language=None,theme=None,accent=None,persist=True):
         if language is not None:
             if language not in ("TH","EN"):raise ValueError("Invalid language")
@@ -188,7 +188,7 @@ class AppearanceManager:
         if accent is not None:
             if accent!="" and not valid_color(accent):raise ValueError("Invalid accent")
             self.accent=accent
-        self.lang_var.set(self.language);self.theme_var.set(self.theme);self.apply()
+        self.theme_var.set(self.theme);self.apply()
         if persist:
             try:atomic_json(self.path,{"language":self.language,"theme":self.theme,"accent":self.accent})
             except OSError as e:messagebox.showerror(self.tr("Save settings"),str(e),parent=self.root)

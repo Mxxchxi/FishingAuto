@@ -134,6 +134,8 @@ def install(App, root_path):
         outer=ttk.Frame(self.root,padding=8); outer.pack(fill="both",expand=True)
         head=ttk.Frame(outer); head.pack(fill="x")
         ttk.Label(head,text="FishingAuto",font=("Segoe UI",24,"bold"),foreground=ACC).pack(side="left")
+        self.language_button=ttk.Button(head,width=4,command=lambda:self.appearance.toggle_language())
+        self.language_button.pack(side="right",padx=(8,0))
         ttk.Label(head,text=f"V{VERSION} • FishFisfSnakeSnake Studio",foreground=MUTED).pack(side="right")
         self.status=tk.StringVar(value="READY / F10 START / STOP")
         self.engine_state=tk.StringVar(value="STOPPED")
