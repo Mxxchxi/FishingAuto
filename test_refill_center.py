@@ -44,31 +44,34 @@ class RefillCenterTests(unittest.TestCase):
         a=App()
         try:
             p=a.refill_panel
-            p.event(dict(kind="begin",test=True));p.event(dict(kind="countdown",seconds=3))
-            self.assertEqual(p.status.get(),"START IN 3s")
+            p.event(dict(kind="begin",test=True));p.event(dict(kind="focus",message="Activating game"))
+            self.assertEqual(p.status.get(),"FOCUSING GAME")
+            p.event(dict(kind="diagnostic",message="bait=0.82/0.87 MISS"));self.assertIn("bait=0.82",p.log.get("1.0","end"))
             p.event(dict(kind="phase",message="MAX verified"));self.assertEqual(p.sequence[3].get(),"ACTIVE")
             p.event(dict(kind="end",test=True,result="PASS",message="UI complete"));self.assertEqual(p.total,1);self.assertEqual(p.tests,1)
             p.event(dict(kind="begin",test=False));p.event(dict(kind="end",test=False,result="FAIL",message="timeout"));self.assertEqual(p.total,1)
             p.event(dict(kind="schedule",next="9 Rounds"));self.assertEqual(p.next_text.get(),"9 Rounds")
         finally:a.root.destroy()
-    def test_countdown_cancel_and_focus(self):
+    def test_cancel_and_focus_failure(self):
         for cancel in (True,False):
             q=queue.Queue();e=Engine(DEFAULT.copy(),q);e.keys=Mock()
             e.stop=Mock();e.stop.wait.return_value=cancel;e.stop.is_set.return_value=cancel
-            with patch.object(main.U,"GetForegroundWindow",return_value=0),patch.object(e,"refill_bait") as run:
+            with patch.object(main,"find_refill_window",return_value=1) as find,patch.object(main,"focus_refill_window",side_effect=main.RefillError("REFILL_TEST_FOCUS_DENIED")) as focus,patch.object(e,"refill_bait") as run:
                 e.run_refill_test();run.assert_not_called();e.keys.key.assert_not_called();e.keys.release.assert_called_once()
+                if cancel:find.assert_not_called();focus.assert_not_called()
+                else:focus.assert_called_once_with(1,e.stop)
             events=[v for k,v in list(q.queue) if k=="refill_event"]
             self.assertEqual(events[-1]["result"],"CANCELLED" if cancel else "FAIL")
-            self.assertEqual([x["seconds"] for x in events if x["kind"]=="countdown"],[3] if cancel else [3,2,1])
+            self.assertFalse(any(x["kind"]=="countdown" for x in events))
     def test_live_test_adapter_idle_gate(self):
         import numpy as np
         rect=dict(left=0,top=0,width=1360,height=768)
         for state in ("mini","idle"):
             e=Engine(DEFAULT.copy(),queue.Queue());e.keys=Mock();e.stop=Mock();e.stop.wait.return_value=False;e.stop.is_set.return_value=False
-            with patch.object(main.U,"GetForegroundWindow",return_value=1),patch.object(main.U,"IsWindow",return_value=True),patch.object(main.U,"IsIconic",return_value=False),patch.object(main,"window_title",return_value="FiveM"),patch.object(main,"region",return_value=rect),patch("desktop_capture.DesktopCapture") as cap,patch.object(main,"Detector") as detector,patch.object(main,"RefillVision") as vision,patch.object(e,"refill_bait") as refill:
+            with patch.object(main,"find_refill_window",return_value=1),patch.object(main,"focus_refill_window") as focus,patch.object(main.U,"GetForegroundWindow",return_value=1),patch.object(main.U,"IsWindow",return_value=True),patch.object(main.U,"IsIconic",return_value=False),patch.object(main,"window_title",return_value="FiveM"),patch.object(main,"region",return_value=rect),patch("desktop_capture.DesktopCapture") as cap,patch.object(main,"Detector") as detector,patch.object(main,"RefillVision") as vision,patch.object(e,"refill_bait") as refill:
                 cap.return_value.__enter__.return_value.grab.return_value=np.zeros((768,1360,4),np.uint8)
                 detector.return_value.detect.return_value={"state":state};vision.return_value.scan.return_value={}
-                e.run_refill_test()
+                e.run_refill_test();focus.assert_called_once_with(1,e.stop)
                 if state=="idle":refill.assert_called_once_with(cap.return_value.__enter__.return_value,1,rect,vision.return_value,test=True)
                 else:refill.assert_not_called()
                 e.keys.release.assert_called_once()

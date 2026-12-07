@@ -45,9 +45,10 @@ class RefillPanel(ttk.Frame):
         self.test_button=ttk.Button(right,text="Test Refill",style="Accent.TButton",command=app.start_refill_test);self.test_button.pack(fill="x",pady=(5,2))
         self.stop_button=ttk.Button(right,text="Stop Test / F10",style="Stop.TButton",command=app.stop);self.stop_button.pack(fill="x")
         ttk.Label(right,textvariable=self.test_text,style="Muted.TLabel",wraplength=250).pack(anchor="w",pady=4)
-        ttk.Label(right,text="ทดสอบจริง 1 ครั้ง: กลับเข้าเกมภายใน 3 วินาที โดยไม่เปิด Inventory ไว้",style="Muted.TLabel",wraplength=240).pack(anchor="w")
+        ttk.Label(right,text="ทดสอบจริง 1 ครั้ง: โปรแกรมสลับเข้าเกมเอง ให้ปิด Inventory ก่อนทดสอบ",style="Muted.TLabel",wraplength=240).pack(anchor="w")
         logcard=ttk.Frame(body,style="Card.TFrame",padding=7);logcard.pack(fill="x",pady=4)
         ttk.Label(logcard,text="REFILL LOG",style="Muted.TLabel",font=("Segoe UI",10,"bold")).pack(anchor="w")
+        ttk.Label(logcard,text="Error images saved locally: FishingAuto / refill_debug (last error only)",style="Muted.TLabel",wraplength=260).pack(anchor="w")
         lf=ttk.Frame(logcard,style="Card.TFrame");lf.pack(fill="x")
         self.log=tk.Text(lf,height=6,width=35,bg="#151a2b",fg="#e8e9f4",wrap="word",state="disabled")
         scroll=ttk.Scrollbar(lf,orient="vertical",command=self.log.yview);scroll.pack(side="right",fill="y");self.log.pack(fill="both",expand=True);self.log.configure(yscrollcommand=scroll.set)
@@ -85,8 +86,9 @@ class RefillPanel(ttk.Frame):
             if data["test"]:self.test_text.set("Running...")
             for v in self.sequence:v.set("WAIT")
             self.append("[TEST]" if data["test"] else "[AUTO]")
-        elif kind=="countdown":
-            self.status.set("START IN "+str(data["seconds"])+"s");self.test_text.set("Switch to game now")
+        elif kind=="focus":
+            self.status.set("FOCUSING GAME");self.test_text.set(data["message"]);self.append(data["message"])
+        elif kind=="diagnostic":self.append(data["message"])
         elif kind=="phase":
             message=data["message"];self.append(message)
             if message in PHASES:

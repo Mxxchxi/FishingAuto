@@ -62,7 +62,7 @@ def install(App, root_path):
             self.refill_testing=True
             self.engine=Engine(cfg,self.q);self.worker=threading.Thread(target=self.engine.run_refill_test,daemon=True)
             self.worker.start()
-            self.status.set("REFILL TEST | Switch to game")
+            self.status.set("REFILL TEST | Activating game")
         except Exception as exc:
             self.refill_testing=False;self.refill_panel.event(dict(kind="end",test=True,result="FAIL",message=str(exc)))
             self.write("REFILL TEST ERROR: "+str(exc))

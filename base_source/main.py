@@ -10,7 +10,7 @@ from tkinter import ttk
 import cv2, numpy as np, mss
 from PIL import Image, ImageTk
 from detector import Detector, validate_frame
-from bait_refill import RefillSchedule, RefillVision, RefillError, RefillCancelled, run_refill, physical_point
+from bait_refill import RefillSchedule, RefillVision, RefillError, RefillCancelled, run_refill, physical_point, score_summary, save_refill_debug
 from overlay import GameOverlay, captured_overlay
 from controls import Keys, BiteGate, INPUT, control_hold
 
@@ -25,6 +25,8 @@ U.IsWindowVisible.argtypes=[W.HWND]
 U.GetForegroundWindow.restype=W.HWND
 U.IsWindow.argtypes=[W.HWND]
 U.IsIconic.argtypes=[W.HWND]
+U.SetForegroundWindow.argtypes=[W.HWND];U.SetForegroundWindow.restype=W.BOOL
+U.ShowWindowAsync.argtypes=[W.HWND,C.c_int];U.ShowWindowAsync.restype=W.BOOL
 U.GetClientRect.argtypes=[W.HWND,C.POINTER(W.RECT)]
 U.ClientToScreen.argtypes=[W.HWND,C.POINTER(W.POINT)]
 
@@ -42,6 +44,37 @@ def find_window(text):
     U.EnumWindows(visit,0)
     fg=U.GetForegroundWindow(); return fg if fg in found else (found[0] if found else None)
 
+def find_refill_window(text):
+    """Do not choose an arbitrary window if multiple matching games exist."""
+    text=text.strip().casefold()
+    if not text:raise RefillError("REFILL_TEST_INVALID_WINDOW_TITLE")
+    found=[]
+    @C.WINFUNCTYPE(W.BOOL,W.HWND,W.LPARAM)
+    def visit(h,l):
+        if U.IsWindowVisible(h):
+            title=window_title(h).casefold()
+            if text in title and "fishingauto" not in title:found.append(h)
+        return True
+    U.EnumWindows(visit,0)
+    fg=U.GetForegroundWindow()
+    if fg in found:return fg
+    if len(found)>1:raise RefillError("REFILL_TEST_MULTIPLE_WINDOWS: close other matching game windows")
+    if not found:raise RefillError("REFILL_TEST_WINDOW_NOT_FOUND")
+    return found[0]
+
+def focus_refill_window(h,stop):
+    """Use documented Windows activation only; fail closed if denied."""
+    if stop.is_set():raise RefillCancelled()
+    if not h or not U.IsWindow(h):raise RefillError("REFILL_TEST_WINDOW_NOT_FOUND")
+    if U.IsIconic(h):U.ShowWindowAsync(h,9)
+    if U.GetForegroundWindow()!=h:U.SetForegroundWindow(h)
+    for _ in range(20):
+        if stop.is_set():raise RefillCancelled()
+        if not U.IsWindow(h):raise RefillError("REFILL_TEST_WINDOW_NOT_FOUND")
+        if U.GetForegroundWindow()==h and not U.IsIconic(h):return
+        if stop.wait(.10):raise RefillCancelled()
+    raise RefillError("REFILL_TEST_FOCUS_DENIED: Windows did not activate game")
+
 def region(h):
     with physical_pixels():
         r=W.RECT()
@@ -58,6 +91,7 @@ class Engine:
     def refill_bait(self,cap,h,rect,vision,test=False):
         self.keys.release();self.latest=None
         self.refill_event('begin',test=test)
+        last_frame=None;last_scores={};last_report=-float('inf')
         def guard():
             if self.stop.is_set():raise RefillCancelled()
             if U.GetForegroundWindow()!=h or not U.IsWindow(h) or U.IsIconic(h) or region(h)!=rect:
@@ -66,9 +100,16 @@ class Engine:
             if self.stop.wait(seconds):raise RefillCancelled()
             guard()
         def scan():
+            nonlocal last_frame,last_scores,last_report
             guard()
             raw=validate_frame(cap.grab(rect),4,"REFILL_FRAME")
-            return vision.scan(cv2.cvtColor(raw,cv2.COLOR_BGRA2BGR))
+            guard()
+            frame=cv2.cvtColor(raw,cv2.COLOR_BGRA2BGR)
+            hits=vision.scan(frame);last_frame=frame;last_scores=dict(vision.last_scores)
+            now=time.monotonic()
+            if now-last_report>=1.0:
+                self.refill_event("diagnostic",message=score_summary(last_scores));last_report=now
+            return hits
         def key(name):
             guard();vk=ord("L") if name=="L" else 27
             self.keys.key(vk)
@@ -92,18 +133,27 @@ class Engine:
             self.refill_event("end",test=test,result="PASS" if ok else "CANCELLED",message="UI sequence complete; quantity not verified" if ok else "Stopped by user")
             return ok
         except Exception as exc:
+            if last_frame is not None:
+                try:
+                    image,meta=save_refill_debug(last_frame,last_scores,rect,exc)
+                    message="Debug saved locally: "+str(image)+" | "+str(meta)
+                    self.refill_event("diagnostic",message=score_summary(last_scores));self.refill_event("diagnostic",message=message);self.post("log",message)
+                except Exception as debug_exc:self.post("log","Refill debug write failed: "+str(debug_exc))
             self.refill_event("end",test=test,result="FAIL",message=str(exc));raise
     def run_refill_test(self):
         """Use the same worker and stop event as the fishing engine, without casting."""
         entered=False
         try:
             self.refill_event("begin",test=True)
-            for remaining in (3,2,1):
-                self.refill_event("countdown",seconds=remaining);self.post("status",f"REFILL TEST | Switch to game ({remaining}s)")
-                if self.stop.wait(1):raise RefillCancelled()
+            self.refill_event("focus",message="Finding and activating game window")
+            self.post("status","REFILL TEST | Activating game")
             if self.stop.is_set():raise RefillCancelled()
-            h=U.GetForegroundWindow();title=window_title(h) if h else ""
-            if not h or not U.IsWindow(h) or U.IsIconic(h) or self.cfg["window"].lower() not in title.lower() or "FishingAuto" in title:raise RefillError("REFILL_TEST_GAME_NOT_FOCUSED")
+            h=find_refill_window(self.cfg["window"])
+            focus_refill_window(h,self.stop)
+            if self.stop.wait(.25):raise RefillCancelled()
+            title=window_title(h)
+            if U.GetForegroundWindow()!=h or not U.IsWindow(h) or U.IsIconic(h) or self.cfg["window"].strip().casefold() not in title.casefold() or "fishingauto" in title.casefold():raise RefillError("REFILL_TEST_GAME_NOT_FOCUSED")
+            self.refill_event("diagnostic",message="Game foreground verified")
             rect=region(h)
             if rect["width"]<640 or rect["height"]<360 or abs(rect["width"]/max(1,rect["height"])-16/9)>.09:raise RefillError("REFILL_TEST_UNSUPPORTED_CLIENT")
             from desktop_capture import DesktopCapture
@@ -113,6 +163,8 @@ class Engine:
                     if self.stop.is_set():raise RefillCancelled()
                     if U.GetForegroundWindow()!=h or region(h)!=rect:raise RefillError("REFILL_TEST_FOCUS_CHANGED")
                     frame=cv2.cvtColor(validate_frame(cap.grab(rect),4,"REFILL_TEST_FRAME"),cv2.COLOR_BGRA2BGR)
+                    if self.stop.is_set():raise RefillCancelled()
+                    if U.GetForegroundWindow()!=h or region(h)!=rect:raise RefillError("REFILL_TEST_FOCUS_CHANGED")
                     if detector.detect(frame)["state"]!="idle" or vision.scan(frame).get("inventory") is not None:raise RefillError("REFILL_TEST_NOT_IDLE: close inventory and finish fishing first")
                     if self.stop.wait(.12):raise RefillCancelled()
                 entered=True;self.refill_bait(cap,h,rect,vision,test=True)

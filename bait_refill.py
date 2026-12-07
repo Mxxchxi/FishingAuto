@@ -1,5 +1,7 @@
 """Opt-in refill workflow. All input uses normal Win32 controls; no game memory access."""
-import time
+import time, json, os
+from pathlib import Path
+from datetime import datetime, timezone
 import cv2
 import numpy as np
 from bait_templates import load
@@ -8,22 +10,41 @@ from detector import validate_frame
 REFILL_KEYS=("auto_refill_bait","refill_mode","refill_rounds","refill_minutes")
 ROIS={"inventory":(150,95,280,150),"storage":(650,95,750,155),"bait":(685,163,960,540),"take":(530,275,660,340),"modal_bait":(540,335,620,425),"max":(760,335,830,385),"confirm":(690,435,810,487),"maxed":(780,390,830,432)}
 THRESHOLDS={"inventory":.91,"storage":.91,"bait":.87,"take":.91,"modal_bait":.89,"max":.91,"confirm":.91,"maxed":.92}
+REFILL_TIMEOUT=10.0
 
 class RefillError(RuntimeError):pass
 class RefillCancelled(Exception):pass
 
 class RefillVision:
-    def __init__(self):self.templates=load()
+    def __init__(self):self.templates=load();self.last_scores={}
     def scan(self,frame):
         frame=validate_frame(frame,3,"REFILL_FRAME")
         g=cv2.cvtColor(cv2.resize(frame,(960,540)),cv2.COLOR_BGR2GRAY)
-        hits={}
+        hits={};self.last_scores={}
         for name,(x,y,x2,y2) in ROIS.items():
             t=self.templates[name]
             _,score,_,loc=cv2.minMaxLoc(cv2.matchTemplate(g[y:y2,x:x2],t,cv2.TM_CCOEFF_NORMED))
-            if np.isfinite(score) and score>=THRESHOLDS[name]:
-                hits[name]=(x+loc[0]+t.shape[1]//2,y+loc[1]+t.shape[0]//2)
+            point=(x+loc[0]+t.shape[1]//2,y+loc[1]+t.shape[0]//2)
+            finite=bool(np.isfinite(score));passed=finite and score>=THRESHOLDS[name]
+            self.last_scores[name]={"score":round(float(score),5) if finite else None,"threshold":THRESHOLDS[name],"point":list(point),"matched":bool(passed),"roi":[x,y,x2,y2]}
+            if passed:hits[name]=point
         return hits
+
+def score_summary(scores):
+    return " | ".join(f"{name}={d['score']}/{d['threshold']} {'OK' if d['matched'] else 'MISS'} @ {tuple(d['point'])}" for name,d in scores.items())
+
+def save_refill_debug(frame,scores,rect,reason,directory=None):
+    """Local, bounded diagnostics. Never capture a new frame on failure."""
+    frame=validate_frame(frame,3,"REFILL_DEBUG_FRAME")
+    folder=Path(directory) if directory is not None else Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"FishingAuto"/"refill_debug"
+    folder.mkdir(parents=True,exist_ok=True)
+    image=folder/"last_refill_error.png";metadata=folder/"last_refill_error.json"
+    ok,encoded=cv2.imencode(".png",frame)
+    if not ok:raise OSError("PNG encoding failed")
+    tmp=image.with_suffix(".tmp");tmp.write_bytes(encoded.tobytes());os.replace(tmp,image)
+    data={"time_utc":datetime.now(timezone.utc).isoformat(),"reason":str(reason),"client_rect":dict(rect),"frame_size":[frame.shape[1],frame.shape[0]],"reference_size":[960,540],"scores":scores,"image":image.name}
+    tmp=metadata.with_suffix(".tmp");tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding="utf-8");os.replace(tmp,metadata)
+    return image,metadata
 
 class RefillSchedule:
     """Count recognized round results once, and wait for a quiet post-result idle."""
@@ -53,7 +74,7 @@ def physical_point(rect,point):
     if not (0<=x<960 and 0<=y<540):raise RefillError("REFILL_TARGET_OUTSIDE_CLIENT")
     return (rect["left"]+min(rect["width"]-1,round(x*rect["width"]/960)),rect["top"]+min(rect["height"]-1,round(y*rect["height"]/540)))
 
-def run_refill(scan,key,click,guard,wait,log,clock=time.monotonic,timeout=4.0):
+def run_refill(scan,key,click,guard,wait,log,clock=time.monotonic,timeout=REFILL_TIMEOUT):
     """Each phase must be observed twice. No retries of clicks, no blind confirmation."""
     def get():
         guard();return scan()
