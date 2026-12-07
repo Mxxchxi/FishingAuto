@@ -12,25 +12,31 @@ $ErrorActionPreference='Stop'
 [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
 $repo='Mxxchxi/FishingAuto'
 $role=$env:FA_ROLE
-$asset=if($role -eq 'admin'){'FishingAuto-Admin.zip'}else{'FishingAuto.zip'}
+function Get-Asset($tag) {
+    if($role -eq 'admin'){return 'FishingAuto-Admin.zip'}
+    if($tag -match '^v1\.\d{2,}$'){return ('FishingAuto_V'+$tag.Substring(1)+'.zip')}
+    return 'FishingAuto.zip'
+}
 $root=Join-Path $env:LOCALAPPDATA ('FishingAutoLicensed\'+$role)
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 $lock=[IO.File]::Open((Join-Path $root 'launcher.lock'),'OpenOrCreate','ReadWrite','None')
 try {
     Write-Host '[CHECK] GitHub licensed releases'
     $releases=Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=100" -Headers @{'User-Agent'='FishingAuto-Launcher';'Accept'='application/vnd.github+json';'Cache-Control'='no-cache'} -TimeoutSec 30
-    $release=@($releases | Where-Object { -not $_.draft -and $_.tag_name -match '^v\d+\.\d+\.\d+$' -and ([version]($_.tag_name.Substring(1))) -ge [version]'1.9.6' -and @($_.assets.name) -contains $asset -and @($_.assets.name) -contains 'SHA256SUMS.txt' } | Sort-Object { [version]($_.tag_name.Substring(1)) } -Descending)[0]
+    $release=@($releases | Where-Object { -not $_.draft -and $_.tag_name -match '^v\d+\.\d+(\.\d+)?$' -and ([version]($_.tag_name.Substring(1))) -ge [version]'1.9.6' -and @($_.assets.name) -contains (Get-Asset $_.tag_name) -and @($_.assets.name) -contains 'SHA256SUMS.txt' } | Sort-Object { [version]($_.tag_name.Substring(1)) } -Descending)[0]
     if(-not $release){throw 'No compatible licensed release published yet.'}
     $tag=$release.tag_name
+    $asset=Get-Asset $tag
+    $frozen=($role -eq 'user' -and $tag -match '^v1\.\d{2,}$')
     $dest=Join-Path $root $tag
-    $entry=if($role -eq 'admin'){'run-admin.bat'}else{'FishingAuto\run.bat'}
+    $entry=if($role -eq 'admin'){'run-admin.bat'}elseif($frozen){'FishingAuto_V'+$tag.Substring(1)+'\FishingAuto.exe'}else{'FishingAuto\run.bat'}
     Write-Host "[LATEST] $tag"
-    $marker=if($role -eq 'admin'){'release_version.py'}else{'FishingAuto\release_version.py'}
+    $marker=if($role -eq 'admin'){'release_version.py'}elseif($frozen){'FishingAuto_V'+$tag.Substring(1)+'\VERSION.txt'}else{'FishingAuto\release_version.py'}
     function Test-PackageVersion([string]$folder) {
         if(-not (Test-Path -LiteralPath (Join-Path $folder $entry) -PathType Leaf)){return $false}
         $file=Join-Path $folder $marker
         if(-not (Test-Path -LiteralPath $file -PathType Leaf)){return $false}
-        $expected='VERSION = "'+$tag.Substring(1)+'"'
+        $expected=if($frozen){$tag.Substring(1)}else{'VERSION = "'+$tag.Substring(1)+'"'}
         return ([IO.File]::ReadAllText($file).Trim() -eq $expected)
     }
     if(-not (Test-PackageVersion $dest)){
@@ -57,7 +63,7 @@ try {
                 Move-Item -LiteralPath $dest -Destination $backup
             }
             try {
-                if($role -eq 'user'){
+                if($role -eq 'user' -and -not $frozen){
                     $cfg=Join-Path $out 'FishingAuto\config.json'
                     $candidates=@()
                     if($backup){$candidates+=Join-Path $backup 'FishingAuto\config.json'}
@@ -75,5 +81,5 @@ try {
     Write-Host "[PATH] $dest"
     $run=Join-Path $dest $entry
     Push-Location (Split-Path -Parent $run)
-    try { & $run; if($LASTEXITCODE -ne 0){throw "Program exited with code $LASTEXITCODE"} } finally {Pop-Location}
+    try { if($frozen){$proc=Start-Process -FilePath $run -Wait -PassThru;if($proc.ExitCode -ne 0){throw "Program exited with code $($proc.ExitCode)"}}else{& $run;if($LASTEXITCODE -ne 0){throw "Program exited with code $LASTEXITCODE"}} } finally {Pop-Location}
 } finally {$lock.Dispose()}

@@ -12,6 +12,16 @@ def run():
         RefillVision()
         return 0
     kernel=ctypes.WinDLL("kernel32",use_last_error=True)
+    if "--wait-parent" in sys.argv:
+        i=sys.argv.index("--wait-parent");pid=int(sys.argv[i+1])
+        kernel.OpenProcess.argtypes=[ctypes.c_uint32,ctypes.c_int,ctypes.c_uint32];kernel.OpenProcess.restype=ctypes.c_void_p
+        kernel.WaitForSingleObject.argtypes=[ctypes.c_void_p,ctypes.c_uint32];kernel.WaitForSingleObject.restype=ctypes.c_uint32
+        kernel.CloseHandle.argtypes=[ctypes.c_void_p]
+        parent=kernel.OpenProcess(0x00100000,False,pid)
+        if parent:
+            try:
+                if kernel.WaitForSingleObject(parent,30000)!=0:raise RuntimeError("Previous program did not close; launch the new version manually")
+            finally:kernel.CloseHandle(parent)
     kernel.CreateMutexW.argtypes=[ctypes.c_void_p,ctypes.c_int,ctypes.c_wchar_p];kernel.CreateMutexW.restype=ctypes.c_void_p
     kernel.CloseHandle.argtypes=[ctypes.c_void_p]
     handle=kernel.CreateMutexW(None,False,"Local\\FishingAuto.User.Application")

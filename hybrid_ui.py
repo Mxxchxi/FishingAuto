@@ -21,6 +21,7 @@ from app_storage import config_path, read_config, data_dir
 from app_logging import LogStore
 from log_viewer import LogViewer
 from appearance import AppearanceManager
+from update_control import UpdateControl
 BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
 def install(App, root_path):
     original_poll=App.poll
@@ -296,8 +297,11 @@ def install(App, root_path):
                 surface.last_width=None;surface.queue()
             self.pro_settings.reflow()
         self.display_layout.finish(adaptive_style)
+        self.updater=UpdateControl(self)
         self.appearance=AppearanceManager(self,tuning)
         self.update_engine_status(None)
+        import sys
+        if getattr(sys,'frozen',False):self.root.after(2000,lambda:self.updater.check(quiet=True))
     def apply_graph_display(self,persist=True):
         if self.display_graph.get() or self.display_statistics.get():
             if self.graph_overlay is None:

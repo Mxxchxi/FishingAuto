@@ -1,5 +1,6 @@
 """Central language/theme preferences. Technical state and input values stay unchanged."""
-import json,re,sys,weakref
+import json,re,sys,weakref,os
+from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,colorchooser,messagebox
 from app_storage import data_dir,atomic_json
@@ -18,7 +19,7 @@ BASE=THEMES["Dark"]
 TH={
 "Dashboard":"ภาพรวม","Settings":"ตั้งค่า","Refill":"เติมเหยื่อ","Overlay":"โอเวอร์เลย์","Logs":"บันทึก",
 "Language & Appearance":"ภาษาและรูปลักษณ์","Language":"ภาษา","Theme":"ธีม","Accent Color":"สีเน้น","Choose Color":"เลือกสี","Reset to Default":"คืนค่าเริ่มต้น","Help / User Guide":"คู่มือใช้งาน","About":"เกี่ยวกับ",
-"Check for Updates":"ตรวจสอบอัปเดต","START / F10":"เริ่ม / F10","STOP / F10":"หยุด / F10","Save settings":"บันทึกค่า","Save":"บันทึก","Sync":"ซิงก์","RUNTIME":"เวลาทำงาน","LICENSE REMAINING":"เวลาใช้งานคงเหลือ",
+"Check for Updates":"ตรวจสอบอัปเดต","Install Update":"ติดตั้งอัปเดต","Installed Versions":"เวอร์ชันที่ติดตั้ง","Update":"อัปเดต","Checking for updates...":"กำลังตรวจสอบอัปเดต...","No newer release found":"ไม่พบเวอร์ชันใหม่","Update available: ":"พบเวอร์ชันใหม่: ","Stop engine before updating.":"หยุดระบบก่อนอัปเดต","Download and verify new version?":"ดาวน์โหลดและตรวจสอบเวอร์ชันใหม่หรือไม่","Downloading update...":"กำลังดาวน์โหลดอัปเดต...","Update installed side by side":"ติดตั้งเวอร์ชันใหม่แยกโฟลเดอร์แล้ว","Open the new version after closing this program?":"เปิดเวอร์ชันใหม่หลังปิดโปรแกรมนี้หรือไม่","Illustrated guide is not included in this development candidate.":"Candidate นี้ยังไม่มีคู่มือภาพ","START / F10":"เริ่ม / F10","STOP / F10":"หยุด / F10","Save settings":"บันทึกค่า","Save":"บันทึก","Sync":"ซิงก์","RUNTIME":"เวลาทำงาน","LICENSE REMAINING":"เวลาใช้งานคงเหลือ",
 "STOPPED":"หยุดแล้ว","STARTING":"กำลังเริ่ม","RUNNING":"ทำงาน","WAITING":"กำลังรอ","ERROR":"ผิดพลาด","READY":"พร้อม","DISABLED":"ปิดใช้งาน","TESTING":"กำลังทดสอบ","REFILLING":"กำลังเติมเหยื่อ","FOCUSING GAME":"กำลังสลับเข้าเกม","WAIT":"รอ","PASS":"ผ่าน","FAIL":"ไม่ผ่าน","ACTIVE":"กำลังทำงาน","SKIP":"ข้าม","CANCELLED":"ยกเลิก",
 "Engine stopped - ready to start":"หยุดแล้ว พร้อมเริ่ม","Initializing engine":"กำลังเริ่มระบบ","Engine active - waiting for game":"กำลังรอเกม","Engine active - game focused":"เกมอยู่เบื้องหน้า","Stopping engine":"กำลังหยุด",
 "Not connected":"ยังไม่เชื่อมต่อ","License check pending":"รอตรวจสอบสิทธิ์","Not tested":"ยังไม่ทดสอบ","Running...":"กำลังทำงาน...",
@@ -65,7 +66,7 @@ def luminance(hexcolor):
 def contrast(a,b):
     x,y=sorted((luminance(a),luminance(b)));return (y+.05)/(x+.05)
 def readable(background):
-    return max(("#ffffff","#111827"),key=lambda x:contrast(x,background))
+    return max(("#ffffff","#000000"),key=lambda x:contrast(x,background))
 def valid_color(c):
     return isinstance(c,str) and re.fullmatch(r"#[0-9a-fA-F]{6}",c) is not None
 def palette(theme,accent=""):
@@ -108,10 +109,16 @@ class AppearanceManager:
         ttk.Button(box,text="Choose Color",command=self.pick).grid(row=2,column=1,sticky="ew")
         ttk.Button(box,text="Reset to Default",command=self.reset).grid(row=2,column=2,columnspan=2,sticky="ew")
         box.columnconfigure(1,weight=1);box.columnconfigure(3,weight=1)
+        ttk.Button(box,text="Check for Updates",command=app.updater.check).grid(row=3,column=0,columnspan=2,sticky="ew",padx=2)
+        ttk.Button(box,text="Install Update",command=app.updater.offer).grid(row=3,column=2,columnspan=2,sticky="ew",padx=2)
+        ttk.Button(box,text="Installed Versions",command=app.updater.open_versions).grid(row=4,column=0,columnspan=2,sticky="ew",padx=2)
+        ttk.Button(box,text="Help / User Guide",command=self.help).grid(row=4,column=2,sticky="ew",padx=2)
+        ttk.Button(box,text="About",command=self.about).grid(row=4,column=3,sticky="ew",padx=2)
+        ttk.Label(box,textvariable=app.updater.info,style="Muted.TLabel",wraplength=400).grid(row=5,column=0,columnspan=4,sticky="w")
         self.capture()
         # Mirror display variables instead of changing the engine's technical state.
         p=app.pro_settings;r=app.refill_panel
-        vars=[app.engine_state,app.engine_detail,app.license_value,app.license_expiry,p.name,p.desc,p.current,p.range_text,p.default_text,p.summary,r.status,r.next_text,r.test_text,*r.sequence,app.preview_mode]
+        vars=[app.engine_state,app.engine_detail,app.license_value,app.license_expiry,p.name,p.desc,p.current,p.range_text,p.default_text,p.summary,r.status,r.next_text,r.test_text,*r.sequence,app.preview_mode,app.updater.info]
         refs={str(v):v for v in vars}
         for w in self.walk(self.root):
             try:
@@ -185,6 +192,13 @@ class AppearanceManager:
         if persist:
             try:atomic_json(self.path,{"language":self.language,"theme":self.theme,"accent":self.accent})
             except OSError as e:messagebox.showerror(self.tr("Save settings"),str(e),parent=self.root)
+    def about(self):
+        messagebox.showinfo(self.tr("About"),f"FishingAuto V{VERSION}\nWindows x64 • Licensed\nFHD Refill standard",parent=self.root)
+    def help(self):
+        directory=Path(sys.executable).resolve().parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent
+        guide=directory/"docs"/("UserGuide_"+self.language+".pdf")
+        if guide.is_file():os.startfile(guide)
+        else:messagebox.showinfo(self.tr("Help / User Guide"),self.tr("Illustrated guide is not included in this development candidate."),parent=self.root)
     def pick(self):
         _,value=colorchooser.askcolor(color=self.accent or THEMES[self.theme][7],parent=self.root,title=self.tr("Choose Color"))
         if value:self.change(accent=value)
