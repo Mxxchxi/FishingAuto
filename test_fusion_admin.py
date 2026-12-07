@@ -35,6 +35,25 @@ class FusionAdminTests(unittest.TestCase):
         n["ask_days"]=Mock(return_value=15);n["api"]=Mock(return_value={"before_days":30,"after_days":45,"before_expiry":None,"after_expiry":None,"token":"token"})
         with patch("tkinter.messagebox.askyesno",return_value=False):n["adjustment"]("delta",-1)
         n["api"].assert_called_once_with("adjust_preview",id="1",mode="delta",days=-15)
+    def test_1360x768_widgets(self):
+        from adaptive_display import Display
+        from responsive_ui import reveal
+        for dpi in (100,125,150,175,200):
+            display=Display(0,0,1360,768-round(40*dpi/100),round(96*dpi/100))
+            with patch("adaptive_display.monitor_info",return_value=display):
+                r,n=self.load(dpi)
+                r.update()
+                canvas=n["admin_surface"].canvas
+                widgets=n["selected_buttons"]+[n["generate_button"],n["import_button"]]+n["stat_cards"]+n["bar_widgets"]+n["filter_widgets"]+[n["tree"]]
+                for w in widgets:
+                    reveal(canvas,w)
+                    self.assertTrue(w.winfo_ismapped(),(dpi,str(w)))
+                    self.assertGreater(w.winfo_width(),1,(dpi,str(w)))
+                    self.assertGreater(w.winfo_height(),1,(dpi,str(w)))
+                    self.assertGreaterEqual(w.winfo_rootx(),canvas.winfo_rootx()-3,(dpi,str(w)))
+                    self.assertLessEqual(w.winfo_rootx()+w.winfo_width(),canvas.winfo_rootx()+canvas.winfo_width()+3,(dpi,str(w)))
+                    self.assertGreaterEqual(w.winfo_rooty(),canvas.winfo_rooty()-3,(dpi,str(w)))
+                    self.assertLessEqual(w.winfo_rooty()+w.winfo_height(),canvas.winfo_rooty()+canvas.winfo_height()+3,(dpi,str(w)))
     def test_layout_dpi_matrix(self):
         for dpi in (100,125,150):
             r,n=self.load(dpi)

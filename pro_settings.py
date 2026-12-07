@@ -2,6 +2,7 @@
 import math
 import tkinter as tk
 from tkinter import font as tkfont
+from responsive_ui import reveal
 from tkinter import ttk, messagebox
 from settings import DEFAULT, RANGES, validate
 
@@ -73,11 +74,17 @@ class ProSettings(ttk.Frame):
         self.reset_button=ttk.Button(footer,text="Reset All",style="Pro.TButton",command=lambda:self.reset(KEYS));self.reset_button.pack(side="right")
         header=ttk.Frame(self);header.pack(fill="x",pady=(0,5))
         ttk.Label(header,text="FUSION PRO",font=("Segoe UI",13,"bold"),foreground=ACC).pack(side="left")
+        ttk.Button(header,text="Inspector",style="Pro.TButton",command=lambda:reveal(self.canvas,self.name_label)).pack(side="right",padx=2)
         ttk.Label(header,text="11 parameters  /  3 groups",foreground=MUTED,font=("Segoe UI",9)).pack(side="right")
         container=ttk.Frame(self);container.pack(fill="both",expand=True)
-        self.canvas=tk.Canvas(container,bg=BG,highlightthickness=0);self.canvas.pack(side="left",fill="both",expand=True)
+        self.canvas=tk.Canvas(container,bg=BG,highlightthickness=0)
+        container.columnconfigure(0,weight=1);container.rowconfigure(0,weight=1)
+        self.canvas.grid(row=0,column=0,sticky="nsew")
         self.scrollbar=ttk.Scrollbar(container,orient="vertical",command=self.canvas.yview)
-        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+        self.hscroll=ttk.Scrollbar(container,orient="horizontal",command=self.canvas.xview)
+        self.scrollbar.grid(row=0,column=1,sticky="ns");self.hscroll.grid(row=1,column=0,sticky="ew")
+        self.canvas.configure(yscrollcommand=self.scrollbar.set,xscrollcommand=self.hscroll.set)
+        self.stacked=None
         self.body=ttk.Frame(self.canvas);self.wid=self.canvas.create_window(0,0,window=self.body,anchor="nw")
         self.body.columnconfigure(0,weight=5);self.body.columnconfigure(1,weight=3);self.body.rowconfigure(0,weight=1)
         self.body.bind("<Configure>",self.reflow)
@@ -112,14 +119,22 @@ class ProSettings(ttk.Frame):
     def reflow(self,event=None):
         width=self.canvas.winfo_width()
         if width<2:return
-        self.canvas.itemconfigure(self.wid,width=width)
+        stacked=width<680
+        if stacked!=self.stacked:
+            self.stacked=stacked
+            self.body.columnconfigure(0,weight=1 if stacked else 5)
+            self.body.columnconfigure(1,weight=0 if stacked else 3)
+            self.body.rowconfigure(0,weight=0 if stacked else 1)
+            self.left.grid_configure(row=0,column=0,columnspan=2 if stacked else 1,padx=(0,0 if stacked else 5))
+            self.right.grid_configure(row=1 if stacked else 0,column=0 if stacked else 1,columnspan=2 if stacked else 1,padx=(0 if stacked else 5,0),pady=(4,0) if stacked else 0)
+        actual=max(width,self.body.winfo_reqwidth())
+        self.canvas.itemconfigure(self.wid,width=actual)
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))
         needed=self.body.winfo_reqheight()>self.canvas.winfo_height()+2
-        # Reserve the scrollbar width, even when no scrolling is needed, to avoid
-        # a layout oscillation at the wrapping threshold.
-        if not self.scrollbar.winfo_manager():self.scrollbar.pack(side="right",fill="y",before=self.canvas)
         self.scrollbar.state(["!disabled"] if needed else ["disabled"])
+        self.hscroll.state(["!disabled"] if actual>width else ["disabled"])
         if not needed:self.canvas.yview_moveto(0)
+        if actual<=width:self.canvas.xview_moveto(0)
     def make_row(self,parent,key):
         name,desc,unit,step,color=META[key]
         row=tk.Frame(parent,bg=ROW);row.pack(fill="x",pady=1);self.rows[key]=row
@@ -130,7 +145,7 @@ class ProSettings(ttk.Frame):
             bar=tk.Canvas(row,width=62,height=10,bg=ROW,highlightthickness=0);bar.grid(row=0,column=1,sticky="ew",padx=5);self.bars[key]=bar
             bar.bind("<Button-1>",lambda e,k=key:self.select(k));bar.bind("<Configure>",lambda e,k=key:self.draw_bar(k))
         entry=ttk.Entry(row,textvariable=self.app.vars[key],width=12 if key=="window" else 9,style="Pro.TEntry",font=("Segoe UI",9));entry.grid(row=0,column=2,sticky="e",padx=(3,5),pady=1);self.entries[key]=entry
-        entry.bind("<FocusIn>",lambda e,k=key:self.select(k))
+        entry.bind("<FocusIn>",lambda e,k=key:(self.select(k),reveal(self.canvas,e.widget)))
         if key in RANGES:
             entry.bind("<Up>",lambda e,k=key:self.step_key(k,1))
             entry.bind("<Down>",lambda e,k=key:self.step_key(k,-1))
@@ -160,7 +175,7 @@ class ProSettings(ttk.Frame):
         self.reference=tk.Canvas(p,bg=ROW,height=106,width=210,highlightthickness=0);self.reference.pack(fill="x",pady=(4,0))
         self.reference.bind("<Configure>",lambda e:self.draw_reference())
         ttk.Label(p,text="Schematic / not live detection",style="Muted.TLabel",font=("Segoe UI",8)).pack(anchor="w")
-        p.bind("<Configure>",lambda e:self.description.configure(wraplength=max(120,e.width-24)))
+        p.bind("<Configure>",lambda e:self.description.configure(wraplength=max(120,min(360,e.width-24))))
     def select(self,key):
         self.selected=key;self.refresh()
     def reset(self,keys):

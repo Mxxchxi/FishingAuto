@@ -14,6 +14,7 @@ from overlay_preview import OverlayPreview
 from modern_ui import install_toggle_style, engine_state, STATE_COLORS
 from pro_settings import ProSettings
 from adaptive_display import AdaptiveDisplay
+from responsive_ui import ScrollSurface, grid_flow, columns_for
 BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
 def install(App, root_path):
     original_poll=App.poll
@@ -61,7 +62,7 @@ def install(App, root_path):
         return ok
     def init(self):
         self.root=tk.Tk(); self.root.title(f"FishingAuto V{VERSION} | FishFisfSnakeSnake Studio")
-        self.display_layout=AdaptiveDisplay(self.root,"user",(1060,760),(800,560)); self.root.configure(bg=BG)
+        self.display_layout=AdaptiveDisplay(self.root,"user",(1060,760),(640,460)); self.root.configure(bg=BG)
         self.q=queue.Queue(); self.engine=None; self.worker=None; self.cfg=DEFAULT.copy()
         try: self.cfg.update(json.loads((root_path/"config.json").read_text()))
         except (OSError,ValueError): pass
@@ -107,7 +108,7 @@ def install(App, root_path):
         self.toggle_images=install_toggle_style(self.root,style)
         style.configure("Stop.TButton",background="#9f354d",foreground="white")
         style.map("Stop.TButton",background=[("active","#b4445c")])
-        outer=ttk.Frame(self.root,padding=14); outer.pack(fill="both",expand=True)
+        outer=ttk.Frame(self.root,padding=8); outer.pack(fill="both",expand=True)
         head=ttk.Frame(outer); head.pack(fill="x")
         ttk.Label(head,text="FishingAuto",font=("Segoe UI",24,"bold"),foreground=ACC).pack(side="left")
         ttk.Label(head,text=f"V{VERSION} • FishFisfSnakeSnake Studio",foreground=MUTED).pack(side="right")
@@ -115,21 +116,21 @@ def install(App, root_path):
         self.engine_state=tk.StringVar(value="STOPPED")
         self.engine_detail=tk.StringVar(value="Engine stopped - ready to start")
         self.engine_runtime=tk.StringVar(value="00:00:00")
-        actions=ttk.Frame(outer,style="Card.TFrame",padding=(12,8));actions.pack(fill="x",pady=(6,8))
+        actions=ttk.Frame(outer,style="Card.TFrame",padding=(8,4));actions.pack(fill="x",pady=(4,4));self.header_actions=actions
         self.status_dot=tk.Canvas(actions,width=40,height=40,bg=PANEL,highlightthickness=0)
-        self.status_dot.pack(side="left",padx=(0,8))
-        status_info=ttk.Frame(actions,style="Card.TFrame");status_info.pack(side="left",fill="x",expand=True)
+        self.status_dot.grid(row=0,column=0,padx=(0,4),sticky="w")
+        status_info=ttk.Frame(actions,style="Card.TFrame");status_info.grid(row=0,column=1,sticky="ew");actions.columnconfigure(1,weight=1)
         self.state_label=ttk.Label(status_info,textvariable=self.engine_state,style="Card.TLabel",font=("Segoe UI",16,"bold"),foreground=STATE_COLORS["STOPPED"]);self.state_label.pack(anchor="w")
-        ttk.Label(status_info,textvariable=self.engine_detail,style="Muted.TLabel",wraplength=190).pack(anchor="w")
-        self.global_save=ttk.Button(actions,text="Save settings",command=self.save);self.global_save.pack(side="right",padx=(6,0))
-        self.start_button=ttk.Button(actions,text="START / F10",command=self.toggle,style="Accent.TButton",width=15);self.start_button.pack(side="right",padx=6)
-        runtime=ttk.Frame(actions,style="Card.TFrame");runtime.pack(side="right",padx=8)
+        ttk.Label(status_info,textvariable=self.engine_detail,style="Muted.TLabel",wraplength=170).pack(anchor="w")
+        self.global_save=ttk.Button(actions,text="Save settings",command=self.save);self.global_save.grid(row=0,column=5,padx=3,sticky="e")
+        self.start_button=ttk.Button(actions,text="START / F10",command=self.toggle,style="Accent.TButton",width=15);self.start_button.grid(row=0,column=4,padx=3,sticky="e")
+        runtime=ttk.Frame(actions,style="Card.TFrame");runtime.grid(row=0,column=3,padx=4)
         ttk.Label(runtime,text="RUNTIME",style="Muted.TLabel").pack(anchor="e")
         ttk.Label(runtime,textvariable=self.engine_runtime,style="Card.TLabel",font=("Segoe UI",12,"bold")).pack(anchor="e")
         self.license_allowed=True
         self.license_value=tk.StringVar(value="Not connected")
         self.license_expiry=tk.StringVar(value="License check pending")
-        self.license_panel=ttk.Frame(actions,style="Card.TFrame",padding=(6,0));self.license_panel.pack(side="right",padx=4)
+        self.license_panel=ttk.Frame(actions,style="Card.TFrame",padding=(6,0));self.license_panel.grid(row=0,column=2,padx=4,sticky="w")
         lh=ttk.Frame(self.license_panel,style="Card.TFrame");lh.pack(fill="x")
         ttk.Label(lh,text="LICENSE REMAINING",style="Muted.TLabel",font=("Segoe UI",8)).pack(side="left")
         self.license_refresh=ttk.Button(lh,text="Sync",width=4,style="Pro.TButton",state="disabled");self.license_refresh.pack(side="right",padx=(5,0))
@@ -137,11 +138,14 @@ def install(App, root_path):
         ttk.Label(self.license_panel,textvariable=self.license_expiry,style="Muted.TLabel",font=("Segoe UI",8)).pack(anchor="w")
         self.tabs=ttk.Notebook(outer); self.tabs.pack(fill="both",expand=True)
         def page(name):
-            p=ttk.Frame(self.tabs,padding=10); self.tabs.add(p,text=name); return p
+            p=ttk.Frame(self.tabs,padding=5); self.tabs.add(p,text=name); return p
         dash=page("Dashboard"); tuning=page("Settings"); vision=page("Overlay"); logs=page("Logs")
+        self.dashboard_page=dash;self.overlay_page=vision
+        self.dash_scroll=ScrollSurface(dash);self.dash_scroll.pack(fill="both",expand=True);dash=self.dash_scroll.body;self.dashboard_content=dash
+        self.overlay_scroll=ScrollSurface(vision);self.overlay_scroll.pack(fill="both",expand=True);vision=self.overlay_scroll.body
         self.tuning_page=tuning
         def card(parent,title):
-            p=ttk.Frame(parent,style="Card.TFrame",padding=12)
+            p=ttk.Frame(parent,style="Card.TFrame",padding=7)
             ttk.Label(p,text=title,style="Muted.TLabel",font=("Segoe UI",10,"bold")).pack(anchor="w",pady=(0,6))
             return p
         self.stats=tk.StringVar(value="Success 0  |  Failed 0  |  Unknown 0  |  0s")
@@ -154,12 +158,12 @@ def install(App, root_path):
             for var,val in zip(self.metrics,vals):var.set(val)
         self.stats.trace_add("write",update_metrics)
         metrics=ttk.Frame(dash); metrics.pack(fill="x")
+        metric_cards=[]
         for i,name in enumerate(("Caught","Lost","Unknown","Win rate","Runtime","AVG TIME","FISH / HOUR")):
-            p=card(metrics,name); p.grid(row=i//4,column=i%4,sticky="nsew",padx=3,pady=3); metrics.columnconfigure(i%4,weight=1)
+            p=card(metrics,name);metric_cards.append(p); p.grid(row=i//4,column=i%4,sticky="nsew",padx=3,pady=3); metrics.columnconfigure(i%4,weight=1)
             ttk.Label(p,textvariable=self.metrics[i],style="Metric.TLabel").pack(anchor="w")
         middle=ttk.Frame(dash); middle.pack(fill="both",expand=True,pady=8)
-        self.dashboard_page=dash
-        middle.columnconfigure(0,weight=3);middle.columnconfigure(1,weight=1,minsize=250);middle.rowconfigure(0,weight=1)
+        middle.columnconfigure(0,weight=3);middle.columnconfigure(1,weight=1,minsize=200);middle.rowconfigure(0,weight=1)
         self.detection=tk.StringVar(value="Fish: -- | Bar: -- | State: READY")
         self.overlay_state=tk.StringVar(value="Overlay: standby")
         preview_card=ttk.Frame(middle,style="Card.TFrame",padding=10);preview_card.grid(row=0,column=0,sticky="nsew",padx=(0,5));self.preview_card=preview_card
@@ -182,7 +186,6 @@ def install(App, root_path):
         self.pro_settings.pack(fill="both",expand=True)
         self.history=deque(maxlen=180); self.last_stamp=None
         self.apply_graph_display(persist=False)
-        self.overlay_page=vision
         controls=ttk.Frame(vision);controls.pack(fill="x")
         controls.columnconfigure(0,weight=1,uniform="overlay");controls.columnconfigure(1,weight=1,uniform="overlay")
         opts=card(controls,"GAME OVERLAY");opts.grid(row=0,column=0,sticky="nsew",padx=(0,4));self.game_overlay_card=opts
@@ -220,11 +223,53 @@ def install(App, root_path):
                 except tk.TclError:pass
                 self.poll_after=None
         self.root.bind("<Destroy>",cancel_poll,add="+")
+        self._header_compact=None
+        def header_reflow(event=None):
+            width=actions.winfo_width()
+            if width<2:return
+            needed=sum(w.winfo_reqwidth() for w in (self.status_dot,status_info,self.license_panel,runtime,self.start_button,self.global_save))+50
+            compact=width<needed
+            if compact==self._header_compact:return
+            self._header_compact=compact
+            for i in range(6):actions.columnconfigure(i,weight=0,minsize=0)
+            actions.columnconfigure(1,weight=1)
+            if compact:
+                status_info.grid_configure(row=0,column=1,columnspan=3)
+                runtime.grid_configure(row=0,column=4,columnspan=2,sticky="e")
+                self.license_panel.grid_configure(row=1,column=0,columnspan=3,sticky="w")
+                self.start_button.grid_configure(row=1,column=3,columnspan=2,sticky="e")
+                self.global_save.grid_configure(row=1,column=5,sticky="e")
+            else:
+                status_info.grid_configure(row=0,column=1,columnspan=1)
+                runtime.grid_configure(row=0,column=3,columnspan=1)
+                self.license_panel.grid_configure(row=0,column=2,columnspan=1)
+                self.start_button.grid_configure(row=0,column=4,columnspan=1)
+                self.global_save.grid_configure(row=0,column=5)
+        actions.bind("<Configure>",header_reflow,add="+")
+        self.license_panel.bind("<Configure>",header_reflow,add="+")
+        def dash_reflow(w,h):
+            grid_flow(metrics,metric_cards,columns_for(w,metric_cards,7),2,2)
+            stacked=w<max(620,preview_card.winfo_reqwidth()+quick.winfo_reqwidth()+12)
+            middle.columnconfigure(0,weight=3);middle.columnconfigure(1,weight=0 if stacked else 1,minsize=0)
+            preview_card.grid_configure(row=0,column=0,columnspan=2 if stacked else 1,padx=(0,0 if stacked else 5))
+            quick.grid_configure(row=1 if stacked else 0,column=0 if stacked else 1,columnspan=2 if stacked else 1,padx=(0 if stacked else 5,0),pady=(4,0) if stacked else 0)
+        def overlay_reflow(w,h):
+            stacked=w<max(580,opts.winfo_reqwidth()+combined.winfo_reqwidth()+12)
+            controls.columnconfigure(1,weight=0 if stacked else 1,uniform="" if stacked else "overlay")
+            controls.columnconfigure(0,weight=1,uniform="" if stacked else "overlay")
+            opts.grid_configure(row=0,column=0,columnspan=2 if stacked else 1,padx=(0,0 if stacked else 4))
+            combined.grid_configure(row=1 if stacked else 0,column=0 if stacked else 1,columnspan=2 if stacked else 1,padx=(0 if stacked else 4,0),pady=(4,0) if stacked else 0)
+        self.dash_scroll.callback=dash_reflow;self.overlay_scroll.callback=overlay_reflow
+        self.dash_scroll.bind_children();self.overlay_scroll.bind_children()
         def adaptive_style(ratio):
             compact=ratio<.95
-            style.configure("TNotebook.Tab",padding=(8,4) if compact else (14,8),width=10 if compact else 12)
-            style.configure("TButton",padding=4 if compact else 8)
+            style.configure("TNotebook.Tab",padding=(7,4) if compact else (12,6),width=9 if compact else 12)
+            style.configure("TButton",padding=4 if compact else 6)
             install_toggle_style(self.root,style,existing=self.toggle_images)
+            header_reflow()
+            for surface in (self.dash_scroll,self.overlay_scroll):
+                surface.last_width=None;surface.queue()
+            self.pro_settings.reflow()
         self.display_layout.finish(adaptive_style)
         self.update_engine_status(None)
     def apply_graph_display(self,persist=True):

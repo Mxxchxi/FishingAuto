@@ -197,6 +197,7 @@ class AdaptiveDisplay:
         target=fit_rect(self.display,rect)
         if target!=outer_rect(root):place_outer(root,target)
         root.bind("<Destroy>",self.cleanup,add="+")
+        if self.callback:self.callback(self.ratio)
         self.schedule()
     def refresh(self,display=None,force=False):
         root=self.root

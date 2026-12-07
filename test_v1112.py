@@ -15,7 +15,8 @@ class RedesignTests(unittest.TestCase):
     def test_dashboard(self):
         a=self.a
         self.assertIs(a.preview.master,a.preview_card)
-        self.assertIs(a.preview_card.master.master,a.dashboard_page)
+        self.assertIs(a.preview_card.master.master,a.dashboard_content)
+        self.assertIs(a.dash_scroll.master,a.dashboard_page)
         self.assertFalse(hasattr(a,"tube"));self.assertFalse(hasattr(a,"chart"))
         self.assertFalse(hasattr(a,"graph_card"))
         self.assertGreater(a.preview.winfo_width(),a.quick_card.winfo_width())

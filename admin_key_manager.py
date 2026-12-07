@@ -1,4 +1,5 @@
 from adaptive_display import enable_dpi_awareness, AdaptiveDisplay
+from responsive_ui import ScrollSurface, grid_flow, columns_for
 enable_dpi_awareness()
 import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog
@@ -65,7 +66,7 @@ def save_entered_key(key):
     path=key_path()
     path.write_text(key+"\n",encoding="utf-8")
 
-root=tk.Tk();root.title(f"FishingAuto Admin Key Manager V{VERSION}");display_layout=AdaptiveDisplay(root,"admin",(1180,720),(820,540))
+root=tk.Tk();root.title(f"FishingAuto Admin Key Manager V{VERSION}");display_layout=AdaptiveDisplay(root,"admin",(1180,720),(640,460))
 root.withdraw()
 try:
     password=read_key_file()
@@ -104,15 +105,16 @@ connected=False;selected_buttons=[];sort_column=None;sort_reverse=False
 connection_text=tk.StringVar(value="CONNECTING");status_text=tk.StringVar(value="Loading licenses...")
 selection_text=tk.StringVar(value="Select a license");selection_detail=tk.StringVar(value="No selection")
 search=tk.StringVar();status_filter=tk.StringVar(value='All')
-frame=ttk.Frame(root,padding=12);frame.pack(fill="both",expand=True)
+admin_surface=ScrollSurface(root);admin_surface.pack(fill="both",expand=True)
+frame=ttk.Frame(admin_surface.body,padding=7);frame.pack(fill="both",expand=True)
 header=ttk.Frame(frame);header.pack(fill="x",pady=(0,6))
 ttk.Label(header,text="FishingAuto Admin",font=("Segoe UI",19,"bold"),foreground=ACC).pack(side="left")
 ttk.Label(header,text=f"  FUSION ADMIN / V{VERSION}",foreground=MUTED).pack(side="left")
 connection_label=ttk.Label(header,textvariable=connection_text,foreground=MUTED,font=("Segoe UI",9,"bold"));connection_label.pack(side="right")
-stats=ttk.Frame(frame);stats.pack(fill="x",pady=(0,6));stat_vars={}
+stats=ttk.Frame(frame);stats.pack(fill="x",pady=(0,6));stat_vars={};stat_cards=[]
 for i,key in enumerate(("Total",*COLORS)):
     stats.columnconfigure(i,weight=1,uniform="stats")
-    c=ttk.Frame(stats,style="Card.TFrame",padding=(8,5));c.grid(row=0,column=i,sticky="nsew",padx=2)
+    c=ttk.Frame(stats,style="Card.TFrame",padding=(6,3));stat_cards.append(c);c.grid(row=0,column=i,sticky="nsew",padx=2)
     stat_vars[key]=tk.StringVar(value="—")
     ttk.Label(c,text=key.upper(),style="Muted.TLabel",font=("Segoe UI",8,"bold")).pack(anchor="w")
     ttk.Label(c,textvariable=stat_vars[key],style="Card.TLabel",foreground=COLORS.get(key,ACC),font=("Segoe UI",17,"bold")).pack(anchor="w")
@@ -369,9 +371,10 @@ groups=(
  ("DURATION",(("+ Add Days",lambda:adjustment("delta",1)),("− Remove Days",lambda:adjustment("delta",-1)),("Lifetime",lambda:adjustment("lifetime")),("Timed Key",lambda:adjustment("timed")))),
  ("SECURITY",(("Reset HWID",lambda:modify({"hwid_hash":None})),("Revoke",lambda:modify({"revoked":True})),("Enable",lambda:modify({"revoked":False})),("Delete Key",delete_selected))),
 )
+action_groups=[]
 for i,(title,items) in enumerate(groups):
     action_grid.columnconfigure(i,weight=1,uniform="actions")
-    g=ttk.Frame(action_grid,style="Card.TFrame",padding=(3,0));g.grid(row=0,column=i,sticky="nsew")
+    g=ttk.Frame(action_grid,style="Card.TFrame",padding=(3,0));action_groups.append(g);g.grid(row=0,column=i,sticky="nsew")
     ttk.Label(g,text=title,style="Muted.TLabel",font=("Segoe UI",8,"bold")).grid(row=0,column=0,columnspan=2,sticky="w",pady=(0,2))
     for j,(label,fn) in enumerate(items):
         btn=ttk.Button(g,text=label,command=fn,style="Danger.TButton" if label=="Delete Key" else "TButton")
@@ -383,9 +386,41 @@ def double_click(event):
     if row:tree.selection_set(row);copy_selected()
 tree.bind("<Double-1>",double_click)
 tree.bind("<F2>",edit_name)
+bar_widgets=list(bar.winfo_children());filter_widgets=list(filters.winfo_children())
+for w in bar_widgets+filter_widgets:w.pack_forget()
+def layout_form(parent,widgets,width):
+    for i in range(10):parent.columnconfigure(i,weight=0,minsize=0,uniform="")
+    for w in widgets:w.grid_forget()
+    if parent is bar:
+        title,days_label,days_entry,name_label,name_entry,generate=widgets
+        if width>=sum(w.winfo_reqwidth() for w in widgets)+55:
+            for i,w in enumerate(widgets):w.grid(row=0,column=i,sticky="ew",padx=3,pady=2)
+            parent.columnconfigure(4,weight=1)
+        else:
+            title.grid(row=0,column=0,columnspan=2,sticky="w",padx=3)
+            name_label.grid(row=1,column=0,sticky="w",padx=3);name_entry.grid(row=1,column=1,columnspan=3,sticky="ew",padx=3)
+            days_label.grid(row=2,column=0,sticky="w",padx=3);days_entry.grid(row=2,column=1,sticky="ew",padx=3)
+            generate.grid(row=2,column=2,columnspan=2,sticky="ew",padx=3);parent.columnconfigure(1,weight=1)
+    else:
+        label,entry,combo,records,refresh_btn,clear_btn=widgets
+        if width>=sum(w.winfo_reqwidth() for w in widgets)+55:
+            for i,w in enumerate(widgets):w.grid(row=0,column=i,sticky="ew",padx=3,pady=2)
+            parent.columnconfigure(1,weight=1)
+        else:
+            label.grid(row=0,column=0,sticky="w",padx=3);entry.grid(row=0,column=1,columnspan=3,sticky="ew",padx=3)
+            for i,w in enumerate((combo,records,refresh_btn,clear_btn)):w.grid(row=1,column=i,sticky="ew",padx=3,pady=2)
+            parent.columnconfigure(1,weight=1)
+def reflow_admin(width,height):
+    grid_flow(stats,stat_cards,columns_for(width-20,stat_cards,6),2,2)
+    grid_flow(action_grid,action_groups,columns_for(width-25,action_groups,3),2,2)
+    layout_form(bar,bar_widgets,width-20);layout_form(filters,filter_widgets,width-20)
+admin_surface.callback=reflow_admin
+reflow_admin(960,640)
+admin_surface.bind_children()
 def resize_admin(ratio):
     style.configure("Treeview",rowheight=max(18,round(28*ratio)))
-    style.configure("TButton",padding=(5,3) if ratio<.95 else (6,4))
+    style.configure("TButton",padding=(4,2) if ratio<.95 else (6,4))
+    admin_surface.last_width=None;admin_surface.queue()
 def close_admin():
     display_layout.save();root.destroy()
 root.protocol("WM_DELETE_WINDOW",close_admin)
