@@ -46,7 +46,11 @@ def safe_extract(zip_path,stage,version):
         if len(infos)>15000 or sum(x.file_size for x in infos)>MAX_UNPACK:raise ValueError("Update archive exceeds limits")
         seen=set()
         for info in infos:
-            p=PurePosixPath(info.filename)
+            # ZipInfo normalizes platform separators and may truncate NULs.
+            # Validate the original central-directory name before normalization.
+            raw=info.orig_filename
+            if "\\" in raw or "\x00" in raw:raise ValueError("Unsafe raw update archive member")
+            p=PurePosixPath(raw)
             if p.is_absolute() or not p.parts or p.parts[0]!=prefix or any(part in (".","..") or part.endswith((".", " ")) or ":" in part or "\\" in part or part.split(".")[0].upper() in ("CON","PRN","AUX","NUL","COM1","COM2","COM3","COM4","COM5","COM6","COM7","COM8","COM9","LPT1","LPT2","LPT3","LPT4","LPT5","LPT6","LPT7","LPT8","LPT9") for part in p.parts):raise ValueError("Unsafe update archive member")
             key=str(p).casefold()
             if key in seen or stat.S_ISLNK(info.external_attr>>16):raise ValueError("Duplicate or link in update archive")
