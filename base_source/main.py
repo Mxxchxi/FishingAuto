@@ -9,7 +9,7 @@ import tkinter as tk
 from tkinter import ttk
 import cv2, numpy as np, mss
 from PIL import Image, ImageTk
-from detector import Detector
+from detector import Detector, validate_frame
 from overlay import GameOverlay, captured_overlay
 from controls import Keys, BiteGate, INPUT, control_hold
 
@@ -54,9 +54,11 @@ class Engine:
         self.cfg=cfg;self.events=events;self.latest=None;self.overlay_live=False;self.stop=threading.Event();self.keys=Keys(U,cfg['minigame_control']);self.success=0;self.fail=0;self.unknown=0;self.started=time.monotonic()
     def post(self,k,v):self.events.put((k,v))
     def run(self):
-        d=Detector(self.cfg); gate=BiteGate(self.cfg['bite_rearm']); desired_hold=False; active=False; awaiting=0; last_start=0; last_wait=0; last_preview=0; counted=False; prev=None; vel=0.; prev_state=''; h=None; sent_start=False; last_mini=0; round_started=0; timeout_reported=False; last_diag=0; last_focus=None; last_action=None; last_rect=None
+        gate=BiteGate(self.cfg['bite_rearm']); desired_hold=False; active=False; awaiting=0; last_start=0; last_wait=0; last_preview=0; counted=False; prev=None; vel=0.; prev_state=''; h=None; sent_start=False; last_mini=0; round_started=0; timeout_reported=False; last_diag=0; last_focus=None; last_action=None; last_rect=None
         self.post('log',f"Mode: {'PREVIEW - no input' if self.cfg['dry_run'] else 'LIVE - input enabled'} | Auto Fishing={self.cfg['auto_fishing']} | Auto Minigame={self.cfg['auto_minigame']} | Control={self.cfg['minigame_control']}")
         try:
+            d=Detector(self.cfg)
+            self.post('log',f'Asset check: {len(d.templates)}/12 templates ready')
             with (getattr(mss, 'MSS', None) or mss.mss)() as cap:
                 while not self.stop.is_set():
                     now=time.monotonic(); cfg=self.cfg
@@ -74,7 +76,7 @@ class Engine:
                         self.post('log',f'Capture client: {rect}');last_rect=rect
                     if rect['width']<640 or rect['height']<360 or abs(rect['width']/max(1,rect['height'])-16/9)>.09:
                         self.latest=None;self.keys.release();desired_hold=False;prev=None;self.post('status',f"Unsupported client: {rect['width']}x{rect['height']} (use 16:9)");self.stop.wait(.3);continue
-                    f=cv2.cvtColor(np.array(cap.grab(rect)),cv2.COLOR_BGRA2BGR);f=cv2.resize(f,(1920,1080));
+                    raw=validate_frame(cap.grab(rect),4,'CAPTURE_FRAME');f=cv2.cvtColor(raw,cv2.COLOR_BGRA2BGR);f=cv2.resize(f,(1920,1080));
                     if self.overlay_live and captured_overlay(f):
                         self.latest=None;self.keys.release();desired_hold=False;prev=None;self.overlay_live=False;self.post('overlay_error','Overlay appeared in capture; disabled to prevent false detections.');self.stop.wait(.15);continue
                     r=d.detect(f);s=r['state'];dry=cfg['dry_run']; action='release'; control=cfg['minigame_control']; gate.update(s,now)

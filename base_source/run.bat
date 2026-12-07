@@ -90,6 +90,9 @@ set "STEP=Import test after runtime install"
 "%VPY%" -c "import cv2,numpy,mss,tkinter; from PIL import Image,ImageTk; print('[OK] All imports passed')"
 if errorlevel 1 goto fail
 :ready
+set "STEP=Detection asset integrity"
+"%VPY%" detector.py
+if errorlevel 1 goto fail
 echo [OK] Setup complete.
 if /i "%~1"=="--check-only" exit /b 0
 set "STEP=Launch FishingAuto"

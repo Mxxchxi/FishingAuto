@@ -1,0 +1,75 @@
+import unittest,tempfile,shutil,hashlib,json,queue
+from pathlib import Path
+from unittest.mock import patch,Mock
+import cv2
+import numpy as np
+from detector import Detector,load_templates,validate_frame,AssetError,FrameError,ASSET_DIR,TEMPLATE_LIMITS
+from settings import DEFAULT
+
+class AssetTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name)/"ทดสอบชื่อไทย_日本語_é"/"assets"
+        shutil.copytree(ASSET_DIR,self.root)
+    def test_unicode_path_and_pixel_parity(self):
+        actual=load_templates(self.root)
+        self.assertEqual(set(actual),set(TEMPLATE_LIMITS))
+        for name,t in actual.items():
+            # Legacy imread on ASCII filename; compare exact decoded pixel values.
+            with tempfile.TemporaryDirectory(prefix="fa_ascii_") as temp:
+                f=Path(temp)/"sample.png";shutil.copyfile(self.root/(name+".png"),f)
+                expected=cv2.imread(str(f),cv2.IMREAD_GRAYSCALE)
+                if expected is None:
+                    expected=cv2.imdecode(np.frombuffer(f.read_bytes(),np.uint8),cv2.IMREAD_GRAYSCALE)
+                np.testing.assert_array_equal(t,expected)
+        original=Detector();unicode_detector=Detector(asset_dir=self.root)
+        rng=np.random.default_rng(7)
+        frame=rng.integers(0,256,(1080,1920,3),dtype=np.uint8)
+        self.assertEqual(original.detect(frame),unicode_detector.detect(frame))
+    def test_missing(self):
+        (self.root/"mini.png").unlink()
+        with self.assertRaisesRegex(AssetError,"ASSET_MISSING: .*mini.png"):load_templates(self.root)
+    def test_empty(self):
+        (self.root/"bite.png").write_bytes(b"")
+        with self.assertRaisesRegex(AssetError,"ASSET_EMPTY: .*bite.png"):load_templates(self.root)
+    def test_corrupt_and_wrong_size(self):
+        (self.root/"SHA256SUMS.json").unlink(missing_ok=True)
+        f=self.root/"success.png";f.write_bytes(b"not a PNG")
+        with self.assertRaisesRegex(AssetError,"ASSET_DECODE_FAILED: .*success.png"):load_templates(self.root)
+        f.write_bytes(cv2.imencode(".png",np.zeros((81,121),np.uint8))[1].tobytes())
+        with self.assertRaisesRegex(AssetError,"ASSET_SIZE_INVALID: .*success.png"):load_templates(self.root)
+    def test_checksum(self):
+        hashes={n:hashlib.sha256((self.root/(n+".png")).read_bytes()).hexdigest() for n in TEMPLATE_LIMITS}
+        (self.root/"SHA256SUMS.json").write_text(json.dumps(hashes),encoding="utf-8")
+        with (self.root/"wait.png").open("ab") as f:f.write(b"changed")
+        with self.assertRaisesRegex(AssetError,"ASSET_HASH_MISMATCH: .*wait.png"):load_templates(self.root)
+    def test_frame_validation(self):
+        d=Detector()
+        for frame in (None,np.empty((0,0,3),np.uint8),np.zeros((10,10),np.uint8),np.zeros((10,10,4),np.uint8),np.zeros((10,10,3),np.float32)):
+            with self.subTest(frame_type=type(frame)):
+                with self.assertRaises(FrameError):d.detect(frame)
+        good=np.zeros((720,1280,3),np.uint8)
+        self.assertIs(validate_frame(good,3),good)
+        self.assertIn("state",d.detect(good))
+    def test_asset_failure_engine_cleanup(self):
+        import main
+        events=queue.Queue()
+        with patch.object(main,"Keys") as keys,patch.object(main,"Detector",side_effect=AssetError("ASSET_MISSING: mini.png")),patch.object(main,"DesktopCapture") as capture:
+            engine=main.Engine(DEFAULT.copy(),events)
+            engine.run()
+            capture.assert_not_called();keys.return_value.release.assert_called_once()
+        result=list(events.queue)
+        self.assertIn(("error","ASSET_MISSING: mini.png"),result)
+        self.assertEqual(result[-1],("done",None))
+        self.assertIsNone(engine.latest)
+    def test_none_capture_engine_cleanup(self):
+        import main
+        events=queue.Queue()
+        with patch.object(main,"Keys") as keys,patch.object(main,"DesktopCapture") as capture,patch.object(main.U,"GetForegroundWindow",return_value=1),patch.object(main.U,"IsIconic",return_value=False),patch.object(main,"window_title",return_value="FiveM"),patch.object(main,"region",return_value=dict(left=0,top=0,width=1920,height=1080)):
+            capture.return_value.__enter__.return_value.grab.return_value=None
+            engine=main.Engine(DEFAULT.copy(),events);engine.run()
+            keys.return_value.release.assert_called_once()
+            keys.return_value.tap.assert_not_called();keys.return_value.hold.assert_not_called()
+        result=list(events.queue)
+        self.assertIn(("error","CAPTURE_FRAME_EMPTY: received None"),result)
+        self.assertEqual(result[-1],("done",None))

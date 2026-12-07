@@ -1,17 +1,65 @@
 from pathlib import Path
+import hashlib, json
 import cv2
 import numpy as np
 from settings import DEFAULT
 
+# Official templates; dimensions below are the existing matching ROI limits.
+ASSET_DIR=Path(__file__).resolve().parent/"assets"
+TEMPLATE_LIMITS={"mini":(115,65),"bite":(225,80),"success":(120,80),"wait":(330,60),"failure":(210,120),"wait_cancel":(175,65),**{f"{side}{i}":(81,410) for side in ("top","bottom") for i in range(3)}}
+class AssetError(RuntimeError):pass
+class FrameError(RuntimeError):pass
+
+def load_templates(asset_dir=None):
+    root=Path(asset_dir) if asset_dir is not None else ASSET_DIR
+    manifest=root/"SHA256SUMS.json"
+    hashes=None
+    if manifest.exists():
+        try:
+            hashes=json.loads(manifest.read_text(encoding="utf-8"))
+            if not isinstance(hashes,dict) or set(hashes)!=set(TEMPLATE_LIMITS):raise ValueError("unexpected manifest entries")
+        except (OSError,ValueError) as exc:
+            raise AssetError(f"ASSET_MANIFEST_INVALID: {manifest}; reinstall complete ZIP") from exc
+    templates={}
+    for name,(max_w,max_h) in TEMPLATE_LIMITS.items():
+        path=root/(name+".png")
+        try:data=path.read_bytes()
+        except FileNotFoundError as exc:raise AssetError(f"ASSET_MISSING: {path}; extract the complete ZIP") from exc
+        except OSError as exc:raise AssetError(f"ASSET_READ_FAILED: {path}; {exc}") from exc
+        if not data:raise AssetError(f"ASSET_EMPTY: {path}; reinstall complete ZIP")
+        if hashes is not None and hashlib.sha256(data).hexdigest()!=hashes[name]:
+            raise AssetError(f"ASSET_HASH_MISMATCH: {path}; reinstall complete ZIP")
+        try:
+            # Python reads Unicode Windows paths; OpenCV receives bytes, not a filename.
+            t=cv2.imdecode(np.frombuffer(data,dtype=np.uint8),cv2.IMREAD_GRAYSCALE)
+        except cv2.error as exc:raise AssetError(f"ASSET_DECODE_FAILED: {path}; invalid PNG") from exc
+        if t is None or t.ndim!=2 or t.size==0 or t.dtype!=np.uint8:
+            raise AssetError(f"ASSET_DECODE_FAILED: {path}; invalid PNG")
+        height,width=t.shape
+        if width>max_w or height>max_h:
+            raise AssetError(f"ASSET_SIZE_INVALID: {path}; {width}x{height} exceeds matching ROI")
+        templates[name]=t
+    if len({templates[f"{s}{i}"].shape[0] for s in ("top","bottom") for i in range(3)})!=1:
+        raise AssetError(f"ASSET_SIZE_INVALID: {root}; bar templates must have equal heights")
+    return templates
+
+def validate_frame(frame,channels,source="FRAME"):
+    if frame is None:raise FrameError(f"{source}_EMPTY: received None")
+    if not isinstance(frame,np.ndarray) or frame.size==0:raise FrameError(f"{source}_EMPTY: missing image pixels")
+    if frame.ndim!=3 or frame.shape[2]!=channels or frame.dtype!=np.uint8:
+        raise FrameError(f"{source}_FORMAT_INVALID: expected uint8 HxWx{channels}; got {frame.shape} {frame.dtype}")
+    return frame
+
 class Detector:
-    def __init__(self,cfg=None):
+    def __init__(self,cfg=None,asset_dir=None):
         self.cfg=DEFAULT.copy();self.cfg.update(cfg or {})
-        self.templates={p.stem:cv2.imread(str(p),0) for p in (Path(__file__).parent/'assets').glob('*.png')}
+        self.templates=load_templates(asset_dir)
     def match(self,g,name,box):
         x,y,w,h=box; a=g[y:y+h,x:x+w]; t=self.templates[name]
         if a.shape[0]<t.shape[0] or a.shape[1]<t.shape[1]: return 0
         return float(cv2.matchTemplate(a,t,cv2.TM_CCOEFF_NORMED).max())
     def detect(self,frame):
+        frame=validate_frame(frame,3)
         f=cv2.resize(frame,(1920,1080)) if frame.shape[:2]!=(1080,1920) else frame
         g=cv2.cvtColor(f,cv2.COLOR_BGR2GRAY)
         scores={n:self.match(g,n,b) for n,b in {'mini':(910,250,115,65),'bite':(850,550,225,80),'success':(900,540,120,80),'wait':(530,965,330,60),'failure':(855,345,210,120),'wait_cancel':(1205,965,175,65)}.items()}
@@ -44,3 +92,12 @@ class Detector:
         elif scores['success']>self.cfg['success_threshold']:r['state']='success'
         elif scores['wait']>self.cfg['wait_threshold'] or scores['wait_cancel']>self.cfg['wait_cancel_threshold']:r['state']='wait'
         return r
+
+if __name__=="__main__":
+    import sys
+    try:
+        images=load_templates()
+        print(f"[OK] {len(images)}/{len(TEMPLATE_LIMITS)} detection assets decoded and validated")
+    except AssetError as exc:
+        print(f"[ERROR] {exc}",file=sys.stderr)
+        sys.exit(1)
