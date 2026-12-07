@@ -64,9 +64,14 @@ try {
             $line=@(Get-Content -LiteralPath $sum | Where-Object {$_ -match $pattern})
             if($line.Count -ne 1 -or $line[0] -notmatch $pattern){throw 'Invalid SHA256 manifest'}
             $expected=$Matches[1]
-            if((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected){throw 'Checksum mismatch'}
+            $stream=[IO.File]::OpenRead($zip)
+            $sha=[Security.Cryptography.SHA256]::Create()
+            try { $digest=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+            finally { $stream.Dispose(); $sha.Dispose() }
+            if($digest -ne $expected){throw 'Checksum mismatch'}
             $out=Join-Path $stage 'app'
-            Expand-Archive -LiteralPath $zip -DestinationPath $out
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [IO.Compression.ZipFile]::ExtractToDirectory($zip,$out)
             if(-not (Test-Path -LiteralPath (Join-Path $out $entry) -PathType Leaf)){throw 'Invalid package'}
             if(-not (Test-PackageVersion $out)){throw 'Downloaded package version does not match release tag'}
             $backup=$null
