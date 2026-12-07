@@ -24,6 +24,13 @@ with tempfile.TemporaryDirectory() as t:
     subprocess.check_call([sys.executable,"-m","PyInstaller","--noconfirm","--clean","--onedir","--windowed","--name","FishingAuto","--icon",str(icon),"--version-file",str(vf),"--distpath",str(dist),"--workpath",str(temp/"work"),"--specpath",str(temp),"--paths",str(app),"--add-data",str(app/"assets")+";assets","--hidden-import","pyautogui","--hidden-import","pydirectinput","--hidden-import","pynput.keyboard._win32","--hidden-import","pynput.mouse._win32",str(app/"desktop_entry.py")],cwd=app)
     package=dist/"FishingAuto";binary=package/"FishingAuto.exe"
     assert binary.is_file() and (package/"_internal"/"assets"/"SHA256SUMS.json").is_file()
+    exe_bytes=binary.stat().st_size
+    if exe_bytes>20_000_000:
+        raise SystemExit(f"FishingAuto.exe exceeds 20 MB ({exe_bytes:,} bytes)")
+    # The desktop app captures frames with MSS. FFmpeg is only used by the
+    # separate source replay utility and is not needed in the desktop bundle.
+    for library in (package/"_internal"/"cv2").glob("opencv_videoio_ffmpeg*_64.dll"):
+        library.unlink()
     subprocess.check_call([str(binary),"--verify-install"],cwd=package,timeout=60)
     (package/"VERSION.txt").write_text(VERSION+"\n",encoding="ascii")
     subprocess.check_call([sys.executable,str(ROOT/"manual_capture.py"),str(app),str(package)],cwd=ROOT,timeout=180)
@@ -38,7 +45,7 @@ with tempfile.TemporaryDirectory() as t:
             if f.is_file():z.write(f,Path("FishingAuto_V"+VERSION)/f.relative_to(package))
     with zipfile.ZipFile(target) as z:assert z.testzip() is None
     (out/"CANDIDATE_SHA256.txt").write_text(hashlib.sha256(target.read_bytes()).hexdigest()+"  "+target.name+"\n",encoding="ascii")
-    print("EXE_BYTES",binary.stat().st_size,"ZIP_BYTES",target.stat().st_size)
+    print("EXE_BYTES",exe_bytes,"ZIP_BYTES",target.stat().st_size)
     print("CANDIDATE_SHA256",hashlib.sha256(target.read_bytes()).hexdigest())
     # Retain guide proof as a separate CI artifact for visual review.
     proof=out/"guide-proof"
