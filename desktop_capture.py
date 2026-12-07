@@ -2,6 +2,7 @@
 import ctypes as C
 from ctypes import wintypes as W
 import numpy as np
+from adaptive_display import physical_pixels
 
 SRCCOPY=0x00CC0020
 class BitmapInfoHeader(C.Structure):
@@ -56,6 +57,8 @@ class DesktopCapture:
             self.old=None;self._free_bitmap();raise RuntimeError("SelectObject failed")
         self.bits=bits.value;self.size=(w,h)
     def grab(self,rect):
+        with physical_pixels():return self._grab_physical(rect)
+    def _grab_physical(self,rect):
         w,h=int(rect["width"]),int(rect["height"])
         if w<1 or h<1:raise ValueError("Invalid capture region")
         if self.size!=(w,h):self._allocate(w,h)

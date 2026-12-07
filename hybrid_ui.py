@@ -13,11 +13,13 @@ from session_metrics import format_metrics
 from overlay_preview import OverlayPreview
 from modern_ui import install_toggle_style, engine_state, STATE_COLORS
 from pro_settings import ProSettings
+from adaptive_display import AdaptiveDisplay
 BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
 def install(App, root_path):
     original_poll=App.poll
     original_toggle=App.toggle
     original_save=App.save
+    original_close=App.close
     original_overlay_error=App.overlay_error
     def overlay_error(self,msg):
         self.game_overlay_error=str(msg)
@@ -59,7 +61,7 @@ def install(App, root_path):
         return ok
     def init(self):
         self.root=tk.Tk(); self.root.title(f"FishingAuto V{VERSION} | FishFisfSnakeSnake Studio")
-        self.root.geometry("1060x760"); self.root.minsize(920,740); self.root.configure(bg=BG)
+        self.display_layout=AdaptiveDisplay(self.root,"user",(1060,760),(800,560)); self.root.configure(bg=BG)
         self.q=queue.Queue(); self.engine=None; self.worker=None; self.cfg=DEFAULT.copy()
         try: self.cfg.update(json.loads((root_path/"config.json").read_text()))
         except (OSError,ValueError): pass
@@ -218,6 +220,12 @@ def install(App, root_path):
                 except tk.TclError:pass
                 self.poll_after=None
         self.root.bind("<Destroy>",cancel_poll,add="+")
+        def adaptive_style(ratio):
+            compact=ratio<.95
+            style.configure("TNotebook.Tab",padding=(8,4) if compact else (14,8),width=10 if compact else 12)
+            style.configure("TButton",padding=4 if compact else 8)
+            install_toggle_style(self.root,style,existing=self.toggle_images)
+        self.display_layout.finish(adaptive_style)
         self.update_engine_status(None)
     def apply_graph_display(self,persist=True):
         if self.display_graph.get() or self.display_statistics.get():
@@ -316,6 +324,10 @@ def install(App, root_path):
     App.update_overlay=lambda self,*args,**kwargs:None
     App.test_overlay=test_overlay
     App.overlay_error=overlay_error
+    def close(self):
+        self.display_layout.save()
+        original_close(self)
+    App.close=close
     App.save=save
     App.start_live=start
     App.toggle=toggle

@@ -1,3 +1,5 @@
+from adaptive_display import enable_dpi_awareness, AdaptiveDisplay
+enable_dpi_awareness()
 import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog
 import urllib.request,json,hashlib,urllib.error,os,pathlib,re,ctypes
@@ -63,7 +65,7 @@ def save_entered_key(key):
     path=key_path()
     path.write_text(key+"\n",encoding="utf-8")
 
-root=tk.Tk();root.title(f"FishingAuto Admin Key Manager V{VERSION}");root.geometry("1180x720");root.minsize(960,640)
+root=tk.Tk();root.title(f"FishingAuto Admin Key Manager V{VERSION}");display_layout=AdaptiveDisplay(root,"admin",(1180,720),(820,540))
 root.withdraw()
 try:
     password=read_key_file()
@@ -381,4 +383,11 @@ def double_click(event):
     if row:tree.selection_set(row);copy_selected()
 tree.bind("<Double-1>",double_click)
 tree.bind("<F2>",edit_name)
+def resize_admin(ratio):
+    style.configure("Treeview",rowheight=max(18,round(28*ratio)))
+    style.configure("TButton",padding=(5,3) if ratio<.95 else (6,4))
+def close_admin():
+    display_layout.save();root.destroy()
+root.protocol("WM_DELETE_WINDOW",close_admin)
+display_layout.finish(resize_admin)
 refresh();root.mainloop()

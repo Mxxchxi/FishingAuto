@@ -1,4 +1,6 @@
 """Windows screen-only fishing assistant. F10 start/stop."""
+from adaptive_display import enable_dpi_awareness, physical_pixels
+enable_dpi_awareness()
 import ctypes as C
 from ctypes import wintypes as W
 import json, time, threading, queue, traceback
@@ -24,8 +26,6 @@ U.IsWindow.argtypes=[W.HWND]
 U.IsIconic.argtypes=[W.HWND]
 U.GetClientRect.argtypes=[W.HWND,C.POINTER(W.RECT)]
 U.ClientToScreen.argtypes=[W.HWND,C.POINTER(W.POINT)]
-try: U.SetProcessDpiAwarenessContext(C.c_void_p(-4))
-except Exception: U.SetProcessDPIAware()
 
 def window_title(h):
     n=U.GetWindowTextLengthW(h); b=C.create_unicode_buffer(n+1); U.GetWindowTextW(h,b,n+1);return b.value
@@ -42,9 +42,12 @@ def find_window(text):
     fg=U.GetForegroundWindow(); return fg if fg in found else (found[0] if found else None)
 
 def region(h):
-    r=W.RECT(); p=W.POINT(0,0)
-    if not U.GetClientRect(h,C.byref(r)) or not U.ClientToScreen(h,C.byref(p)): raise RuntimeError('Cannot get game client area')
-    return dict(left=p.x,top=p.y,width=r.right,height=r.bottom)
+    with physical_pixels():
+        r=W.RECT()
+        if not U.GetClientRect(h,C.byref(r)):raise RuntimeError('Cannot get game client area')
+        p=W.POINT(r.left,r.top);q=W.POINT(r.right,r.bottom)
+        if not U.ClientToScreen(h,C.byref(p)) or not U.ClientToScreen(h,C.byref(q)):raise RuntimeError('Cannot get game client area')
+        return dict(left=p.x,top=p.y,width=q.x-p.x,height=q.y-p.y)
 
 class Engine:
     def __init__(self,cfg,events):

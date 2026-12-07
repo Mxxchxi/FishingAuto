@@ -13,11 +13,11 @@ def engine_state(starting,alive,stopping,has_sample,status):
         detail="Engine active - waiting for game"
     return "WAITING",detail
 
-def install_toggle_style(root,style):
+def install_toggle_style(root,style,existing=None):
     # Keep the native Checkbutton command, variable, focus and keyboard behavior.
     # Only replace its indicator element with a rounded switch and ON/OFF text.
     images={}
-    scale=max(1.,float(root.tk.call("tk","scaling"))/1.3333)
+    scale=max(.60,float(root.tk.call("tk","scaling"))/1.3333)
     w,h=round(76*scale),round(24*scale)
     for key,on,disabled in (("off",False,False),("on",True,False),("disabled_off",False,True),("disabled_on",True,True)):
         im=Image.new("RGBA",(w*2,h*2),(0,0,0,0));d=ImageDraw.Draw(im)
@@ -31,6 +31,11 @@ def install_toggle_style(root,style):
         except OSError:font=ImageFont.load_default()
         d.text((u(1),u(6)),"ON" if on else "OFF",font=font,fill="#72788e" if disabled else "#c4b5fd" if on else "#a6acc6")
         images[key]=ImageTk.PhotoImage(im.resize((w,h),Image.Resampling.LANCZOS),master=root)
+    if existing is not None:
+        for key,photo in images.items():
+            root.tk.call(str(existing[key]),"configure","-width",w,"-height",h)
+            root.tk.call(str(existing[key]),"copy",str(photo))
+        return existing
     style.element_create("Fishing.Toggle","image",images["off"],("disabled","selected",images["disabled_on"]),("disabled",images["disabled_off"]),("selected",images["on"]),sticky="e")
     style.layout("Toggle.TCheckbutton",[("Checkbutton.padding",{"sticky":"nswe","children":[("Fishing.Toggle",{"side":"right","sticky":"e"}),("Checkbutton.focus",{"side":"left","sticky":"we","children":[("Checkbutton.label",{"sticky":"w"})]})]})])
     style.configure("Toggle.TCheckbutton",background="#191d2d",foreground="#e8e9f4",padding=(8,4),focuscolor="#7954ce")
