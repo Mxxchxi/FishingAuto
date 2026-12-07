@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import cv2
 import numpy as np
 from bait_templates import load
+from compact_modal_templates import load_modal, MODAL_ROIS
 from detector import validate_frame
 
 REFILL_KEYS=("auto_refill_bait","refill_mode","refill_rounds","refill_minutes","refill_input_method","refill_hold_ms","refill_focus_delay_ms")
@@ -29,18 +30,20 @@ def is_refill_fhd(rect):
     return (rect['width'],rect['height'])==REFILL_CLIENT_SIZE
 
 # Compact inventory reference: title-only patch (no player ID, names, or count).
-# The remaining templates are resized copies of the original approved assets.
+# Inventory/storage/bait references retain the existing calibrated compact scale.
 COMPACT_SCALE=.71
 COMPACT_TITLE="eJxNks1rE0EYxv8UzWbnfWdmN7ubD+ul9QP0pHHRi4cYI2KkNvEmvRSrRU8hUbqJInirVhA9mYAeVKyiMYlYrESlSKW2F2mrtlDTzUfx3Y0Hn8MMM8zvnXeeZwAAmMpQckQE/E+cJLRILGxahiaElCE1QAIPYAyFxhBAIPcpOutDQlqxiGGZuhRChGDnDgLwanp0lA86iWs2RvNnJ4tO4ej1A+L8pfFisZgTF26VzugXb5ScY4WEtPPhIODi3WrrVLydff8M0puX3bJTyPRe6eXm+L1uJVdq3X/SytSWnIW56a8Dcw8VhYCp6sbyaTcz8Xvo8Yf41jmAVHd9stLkR9ojfP7RroGFcr0urqzuW3mxulcJMA+ovXvjZves5dYm7K1er5Z0b/9qfOJxdwQXp2Ox2ef1pdL3GZHvOWofeF07uNLNyMqPn0O2O4yQdE9OdZrgAS+/7D++frO+/GAzKVOdE0FqiX27U33LxtpZPd19Cra7vb0x1kns/vxRPfRnmB+e77Srg42GMTujp9qpgPcGVFVyFlEjS1XgSB578u32jA1HTMvSKQgMCUVRGDJAig6ASwTO/VyQNv2REpFW1DAoCCm4DBEAfTEGVALw37J/gzdzzYqahhmSRAgzGFSoi369PkBFwb+UwqZdalCaBBje5xDcVBXlL2H50LM="
 COMPACT_ROIS={k:tuple(round(v*COMPACT_SCALE) for v in r) for k,r in ROIS.items()}
 COMPACT_ROIS.update(inventory=(100,65,205,110),storage=(475,65,550,110),bait=(485,114,861,465))
-# Keep the player inventory outside both bait ROIs. Modal regions are scaled
-# hypotheses, not confirmed on a compact Take Item screenshot.
+# Use the measured FHD Take Item regions instead of scaled hypotheses.
+# Keep the player inventory outside both bait ROIs.
+COMPACT_ROIS.update(MODAL_ROIS)
 class RefillVision:
     def __init__(self):
         self.templates=load()
         self.compact_templates={k:cv2.resize(t,None,fx=COMPACT_SCALE,fy=COMPACT_SCALE,interpolation=cv2.INTER_AREA) for k,t in self.templates.items()}
         self.compact_templates["inventory"]=np.frombuffer(zlib.decompress(base64.b64decode(COMPACT_TITLE)),np.uint8).reshape(12,49)
+        self.compact_templates.update(load_modal())
         self.last_scores={};self.profile_scores={};self.profile="none"
     def _match(self,g,name,t,roi):
         x,y,x2,y2=roi
