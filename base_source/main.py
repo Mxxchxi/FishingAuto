@@ -12,7 +12,7 @@ from PIL import Image, ImageTk
 from detector import Detector, validate_frame
 from bait_refill import RefillSchedule, RefillVision, RefillError, RefillCancelled, run_refill, physical_point, score_summary, save_refill_debug, require_refill_fhd, is_refill_fhd
 from overlay import GameOverlay, captured_overlay
-from controls import Keys, BiteGate, INPUT, control_hold
+from controls import Keys, BiteGate, INPUT, MinigameControl
 from refill_keyboard import RefillKeyboard
 
 ROOT=Path(__file__).parent
@@ -249,7 +249,7 @@ class Engine:
             self.post("done",None)
 
     def run(self):
-        gate=BiteGate(self.cfg['bite_rearm']); desired_hold=False; active=False; awaiting=0; last_start=0; last_wait=0; last_preview=0; counted=False; prev=None; vel=0.; prev_state=''; h=None; sent_start=False; last_mini=0; round_started=0; timeout_reported=False; last_diag=0; last_focus=None; last_action=None; last_rect=None
+        gate=BiteGate(self.cfg['bite_rearm']); minigame=MinigameControl(); active=False; awaiting=0; last_start=0; last_wait=0; last_preview=0; counted=False; prev_state=''; h=None; sent_start=False; last_mini=0; round_started=0; timeout_reported=False; last_diag=0; last_focus=None; last_action=None; last_rect=None
         self.post('log',f"Mode: {'PREVIEW - no input' if self.cfg['dry_run'] else 'LIVE - input enabled'} | Auto Fishing={self.cfg['auto_fishing']} | Auto Minigame={self.cfg['auto_minigame']} | Control={self.cfg['minigame_control']}")
         try:
             d=Detector(self.cfg)
@@ -263,19 +263,20 @@ class Engine:
                     if fg and cfg['window'].lower() in window_title(fg).lower() and 'FishingAuto' not in window_title(fg):h=fg
                     elif not h or not U.IsWindow(h):h=find_window(cfg['window'])
                     if not h or fg!=h or U.IsIconic(h):
-                        self.latest=None;self.keys.release();desired_hold=False;prev=None;refill.interrupt()
+                        self.latest=None;self.keys.release();minigame.reset();refill.interrupt()
                         msg=f"Window not found: {cfg['window']}" if not h else 'Game not focused: '+window_title(h)
                         if msg!=last_focus:self.post('log',msg);last_focus=msg
                         self.post('status',msg);self.stop.wait(.15);continue
                     if last_focus!='focused':self.post('log','Game focused: '+window_title(h));last_focus='focused'
                     rect=region(h)
                     if rect!=last_rect:
+                        minigame.reset()
                         self.post('log',f'Capture client: {rect}');last_rect=rect
                     if rect['width']<640 or rect['height']<360 or abs(rect['width']/max(1,rect['height'])-16/9)>.09:
-                        self.latest=None;self.keys.release();desired_hold=False;prev=None;refill.interrupt();self.post('status',f"Unsupported client: {rect['width']}x{rect['height']} (use 16:9)");self.stop.wait(.3);continue
+                        self.latest=None;self.keys.release();minigame.reset();refill.interrupt();self.post('status',f"Unsupported client: {rect['width']}x{rect['height']} (use 16:9)");self.stop.wait(.3);continue
                     raw=validate_frame(cap.grab(rect),4,'CAPTURE_FRAME');f=cv2.cvtColor(raw,cv2.COLOR_BGRA2BGR);f=cv2.resize(f,(1920,1080));
                     if self.overlay_live and captured_overlay(f):
-                        self.latest=None;self.keys.release();desired_hold=False;prev=None;self.overlay_live=False;self.post('overlay_error','Overlay appeared in capture; disabled to prevent false detections.');self.stop.wait(.15);continue
+                        self.latest=None;self.keys.release();minigame.reset();self.overlay_live=False;self.post('overlay_error','Overlay appeared in capture; disabled to prevent false detections.');self.stop.wait(.15);continue
                     r=d.detect(f);s=r['state'];dry=cfg['dry_run']; action='release'; control=cfg['minigame_control']; gate.update(s,now)
                     if s!=prev_state or now-last_diag>=3:
                         scores=' '.join(f'{k}={v:.2f}' for k,v in r['scores'].items())
@@ -291,29 +292,29 @@ class Engine:
                             action='hook LMB'
                     if s=='mini':
                         last_mini=now
-                        if not active:active=True;counted=False;prev=None;vel=0.;desired_hold=False;round_started=now;timeout_reported=False;self.post('log','Minigame detected')
+                        if not active:active=True;counted=False;minigame.reset();round_started=now;timeout_reported=False;self.post('log','Minigame detected')
                         awaiting=now;last_wait=now
                         if now-round_started>cfg['timeout']:
-                            self.keys.release();desired_hold=False;prev=None
+                            self.keys.release();minigame.reset()
                             self.latest=(h,rect,r,'timeout',time.monotonic())
                             if not timeout_reported:self.post('log',f'Minigame timeout: released {control}; waiting for game to recover');timeout_reported=True
                             if not cfg['auto_recovery']:self.stop.set()
                             self.stop.wait(.1);continue
-                        if r['fish'] is not None and r['bar'] is not None and cfg['auto_minigame']:
-                            fish=r['fish'];mid=sum(r['bar'])/2;err=mid-fish
-                            if prev is not None:
-                                dt=max(min(.015,.5/cfg['fps']),now-prev[0]); raw=((mid-fish)-prev[1])/dt;alpha=cfg['velocity_smoothing'];limit=cfg['velocity_limit'];vel=alpha*vel+(1-alpha)*max(-limit,min(limit,raw))
-                            else:vel=0.
-                            prev=(now,err)
-                            on=control_hold(err,vel,cfg['prediction'],cfg['deadband'],cfg['control_strength'],desired_hold)
-                            desired_hold=on; action=f'hold {control}' if on else f'release {control}'
-                            if not dry and not self.stop.is_set() and U.GetForegroundWindow()==h:self.keys.hold(on)
-                            else:self.keys.release()
+                        if cfg['auto_minigame']:
+                            r['bar'], r['control_deadband'], on = minigame.step(r['bar'], r['fish'], now, cfg)
+                            if r['fish'] is not None and r['bar'] is not None:
+                                action = f'hold {control}' if on else f'release {control}'
+                                if not dry and not self.stop.is_set() and U.GetForegroundWindow()==h:self.keys.hold(on)
+                                else:self.keys.release()
+                            else:
+                                self.keys.release()
+                                action='release: missing fish/bar'
                         else:
-                            self.keys.release();desired_hold=False;prev=None
-                            action='release: missing fish/bar' if cfg['auto_minigame'] else 'release: Auto Minigame off'
+                            minigame.reset()
+                            self.keys.release()
+                            action='release: Auto Minigame off'
                     else:
-                        self.keys.release();desired_hold=False;prev=None
+                        self.keys.release();minigame.reset()
                         if s in ('success','failure') and active and not counted:
                             if s=='success':self.success+=1;self.post('log','Catch confirmed')
                             else:self.fail+=1;self.post('log','Fish escaped: failure confirmed')
@@ -457,7 +458,7 @@ class App:
             if not self.overlay:self.overlay=GameOverlay(self.root,U)
             if U.GetForegroundWindow()!=h:return
             self.engine.overlay_live=True
-            self.overlay.draw(rect,r,self.engine.cfg['deadband'],action,opts);self.overlay_state.set('Overlay: active / click-through')
+            self.overlay.draw(rect,r,r.get('control_deadband',self.engine.cfg['deadband']),action,opts);self.overlay_state.set('Overlay: active / click-through')
         except Exception as e:self.overlay_error(str(e))
     def poll(self):
         for key,fn in [(121,self.toggle)]:

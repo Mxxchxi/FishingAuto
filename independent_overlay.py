@@ -39,7 +39,7 @@ def render_game(app,sample,reason,overlay_factory):
         if app.overlay is None:app.overlay=overlay_factory()
         # Set the guard flag before showing any diagnostics on detector ROI.
         e.overlay_live=True
-        count=app.overlay.draw(rect,r,e.cfg["deadband"],action,opts)
+        count=app.overlay.draw(rect,r,r.get("control_deadband",e.cfg["deadband"]),action,opts)
         if not count:
             hide();state("no drawable components");return
         state("active / "+str(count)+" canvas items")

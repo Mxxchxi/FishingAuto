@@ -1,5 +1,5 @@
 """Build an onedir Windows x64 candidate from the regression-tested source package."""
-import subprocess,sys,tempfile,zipfile
+import os,subprocess,sys,tempfile,zipfile
 from pathlib import Path
 from release_version import VERSION
 from versioning import release_tag
@@ -41,11 +41,17 @@ with tempfile.TemporaryDirectory() as t:
         "Extract the entire ZIP and open FishingAuto.exe. Keep _internal with the EXE.\n"
         "A license is required. Settings are stored in %LOCALAPPDATA%\\FishingAuto.\n"
         "Future updates are offered in the app when a compatible GitHub release is available.\n"
-        "User guides are in docs.\n",
+        "User guides are in docs. Close the app before opening Rollback-V1.16.bat.\n",
         encoding="utf-8",
     )
     runtime=sorted(f for f in (package/"_internal").rglob("*") if f.is_file())
-    files=[binary,package/"VERSION.txt",readme,*guides,*runtime]
+    rollback=package/"Rollback-V1.16.bat"
+    launcher=(ROOT/"AutoFish.bat").read_bytes()
+    argument=b'"%~1"'
+    if launcher.count(argument)!=1:
+        raise SystemExit("Rollback launcher argument was not found")
+    rollback.write_bytes(launcher.replace(argument,b'"--rollback-v1.16"'))
+    files=[binary,package/"VERSION.txt",readme,rollback,*guides,*runtime]
     target=out/f"FishingAuto_V{VERSION}.zip"
     with zipfile.ZipFile(target,"w",zipfile.ZIP_DEFLATED) as z:
         for f in files:
@@ -59,6 +65,9 @@ with tempfile.TemporaryDirectory() as t:
         relative=source.relative_to(package)
         if hash_file(installed.parent/relative)!=hash_file(source):
             raise SystemExit(f"The extracted file differs from its build output: {relative}")
+    rollback_env=dict(os.environ,LOCALAPPDATA=str(temp/"rollback-test"),FA_ROLLBACK_VERIFY="1")
+    subprocess.check_call(["cmd.exe","/d","/c","Rollback-V1.16.bat"],
+                          cwd=installed.parent,env=rollback_env,stdin=subprocess.DEVNULL,timeout=180)
     (out/"SHA256SUMS.txt").write_text(digest+"  "+target.name+"\n",encoding="ascii")
     print("EXE_BYTES",exe_bytes,"ZIP_BYTES",target.stat().st_size,"FILES",len(files))
     print("PACKAGE_SHA256",digest)

@@ -2,6 +2,11 @@
 setlocal DisableDelayedExpansion
 set "FA_SELF=%~f0"
 set "FISHINGAUTO_KEY_FILE=%~dp0key.txt"
+if /i "%~1"=="--rollback-v1.16" (
+    set "FA_PIN_RELEASE=v1.16"
+    set "FA_DESKTOP_ONLY=1"
+    if not exist "%~dp0key.txt" set "FISHINGAUTO_KEY_FILE="
+)
 set "FA_ROLE=user"
 powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; try { $s=[IO.File]::ReadAllText($env:FA_SELF); $m='#'+'__FA_PS__'; $i=$s.IndexOf($m); if($i -lt 0){throw 'Invalid launcher'}; & ([scriptblock]::Create($s.Substring($i+$m.Length))) } catch { Write-Host $_.Exception.Message -ForegroundColor Red; exit 1 }"
 set "RC=%ERRORLEVEL%"
@@ -13,18 +18,22 @@ $ErrorActionPreference='Stop'
 $repo='Mxxchxi/FishingAuto'
 $role=$env:FA_ROLE
 $desktopOnly=$env:FA_DESKTOP_ONLY -eq '1'
+$pin=$env:FA_PIN_RELEASE
 function Get-Asset($tag) {
     if($role -eq 'admin'){return 'FishingAuto-Admin.zip'}
     if($tag -match '^v1\.\d{2,}$'){return ('FishingAuto_V'+$tag.Substring(1)+'.zip')}
     return 'FishingAuto.zip'
 }
 $root=Join-Path $env:LOCALAPPDATA ('FishingAutoLicensed\'+$role)
+if($pin -eq 'v1.16'){$root=Join-Path $env:LOCALAPPDATA 'FishingAuto\versions\rollback'}
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 $lock=[IO.File]::Open((Join-Path $root 'launcher.lock'),'OpenOrCreate','ReadWrite','None')
 try {
     Write-Host '[CHECK] GitHub licensed releases'
-    $releases=Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=100" -Headers @{'User-Agent'='FishingAuto-Launcher';'Accept'='application/vnd.github+json';'Cache-Control'='no-cache'} -TimeoutSec 30
-    $release=@($releases | Where-Object { -not $_.draft -and (-not $desktopOnly -or $_.tag_name -match '^v1\.\d{2,}$') -and $_.tag_name -match '^v\d+\.\d+(\.\d+)?$' -and ([version]($_.tag_name.Substring(1))) -ge [version]'1.9.6' -and @($_.assets.name) -contains (Get-Asset $_.tag_name) -and @($_.assets.name) -contains 'SHA256SUMS.txt' } | Sort-Object { [version]($_.tag_name.Substring(1)) } -Descending)[0]
+    $releaseApi="https://api.github.com/repos/$repo/releases?per_page=100"
+    if($pin -eq 'v1.16'){$releaseApi="https://api.github.com/repos/$repo/releases/tags/v1.16"}
+    $releases=Invoke-RestMethod -Uri $releaseApi -Headers @{'User-Agent'='FishingAuto-Launcher';'Accept'='application/vnd.github+json';'Cache-Control'='no-cache'} -TimeoutSec 30
+    $release=@($releases | Where-Object { -not $_.draft -and (-not $pin -or $_.tag_name -eq $pin) -and (-not $desktopOnly -or $_.tag_name -match '^v1\.\d{2,}$') -and $_.tag_name -match '^v\d+\.\d+(\.\d+)?$' -and ([version]($_.tag_name.Substring(1))) -ge [version]'1.9.6' -and @($_.assets.name) -contains (Get-Asset $_.tag_name) -and @($_.assets.name) -contains 'SHA256SUMS.txt' } | Sort-Object { [version]($_.tag_name.Substring(1)) } -Descending)[0]
     if(-not $release){
         throw 'No compatible licensed release published yet.'
     }
@@ -84,5 +93,9 @@ try {
     Write-Host "[PATH] $dest"
     $run=Join-Path $dest $entry
     Push-Location (Split-Path -Parent $run)
-    try { if($frozen){$proc=Start-Process -FilePath $run -Wait -PassThru;if($proc.ExitCode -ne 0){throw "Program exited with code $($proc.ExitCode)"}}else{& $run;if($LASTEXITCODE -ne 0){throw "Program exited with code $LASTEXITCODE"}} } finally {Pop-Location}
+    try {
+        if($pin -eq 'v1.16' -and $env:FA_ROLLBACK_VERIFY -eq '1'){
+            $proc=Start-Process -FilePath $run -ArgumentList '--verify-install' -Wait -PassThru
+            if($proc.ExitCode -ne 0){throw "Rollback package verification failed"}
+        }elseif($frozen){$proc=Start-Process -FilePath $run -Wait -PassThru;if($proc.ExitCode -ne 0){throw "Program exited with code $($proc.ExitCode)"}}else{& $run;if($LASTEXITCODE -ne 0){throw "Program exited with code $LASTEXITCODE"}} } finally {Pop-Location}
 } finally {$lock.Dispose()}
