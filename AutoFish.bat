@@ -12,6 +12,7 @@ $ErrorActionPreference='Stop'
 [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
 $repo='Mxxchxi/FishingAuto'
 $role=$env:FA_ROLE
+$desktopOnly=$env:FA_DESKTOP_ONLY -eq '1'
 function Get-Asset($tag) {
     if($role -eq 'admin'){return 'FishingAuto-Admin.zip'}
     if($tag -match '^v1\.\d{2,}$'){return ('FishingAuto_V'+$tag.Substring(1)+'.zip')}
@@ -23,8 +24,18 @@ $lock=[IO.File]::Open((Join-Path $root 'launcher.lock'),'OpenOrCreate','ReadWrit
 try {
     Write-Host '[CHECK] GitHub licensed releases'
     $releases=Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=100" -Headers @{'User-Agent'='FishingAuto-Launcher';'Accept'='application/vnd.github+json';'Cache-Control'='no-cache'} -TimeoutSec 30
-    $release=@($releases | Where-Object { -not $_.draft -and $_.tag_name -match '^v\d+\.\d+(\.\d+)?$' -and ([version]($_.tag_name.Substring(1))) -ge [version]'1.9.6' -and @($_.assets.name) -contains (Get-Asset $_.tag_name) -and @($_.assets.name) -contains 'SHA256SUMS.txt' } | Sort-Object { [version]($_.tag_name.Substring(1)) } -Descending)[0]
-    if(-not $release){throw 'No compatible licensed release published yet.'}
+    $release=@($releases | Where-Object { -not $_.draft -and (-not $desktopOnly -or $_.tag_name -match '^v1\.\d{2,}$') -and $_.tag_name -match '^v\d+\.\d+(\.\d+)?$' -and ([version]($_.tag_name.Substring(1))) -ge [version]'1.9.6' -and @($_.assets.name) -contains (Get-Asset $_.tag_name) -and @($_.assets.name) -contains 'SHA256SUMS.txt' } | Sort-Object { [version]($_.tag_name.Substring(1)) } -Descending)[0]
+    if(-not $release){
+        if($desktopOnly -and $env:FA_DESKTOP_DIR){
+            $local=Join-Path $env:FA_DESKTOP_DIR 'FishingAuto.exe'
+            if(Test-Path -LiteralPath $local -PathType Leaf){
+                Write-Host '[RUN] Local FishingAuto executable'
+                $proc=Start-Process -FilePath $local -WorkingDirectory $env:FA_DESKTOP_DIR -Wait -PassThru
+                exit $proc.ExitCode
+            }
+        }
+        throw 'No compatible licensed release published yet.'
+    }
     $tag=$release.tag_name
     $asset=Get-Asset $tag
     $frozen=($role -eq 'user' -and $tag -match '^v1\.\d{2,}$')
