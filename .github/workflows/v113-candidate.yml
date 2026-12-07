@@ -18,11 +18,11 @@ jobs:
       - run: python -m pip install -r base_source/requirements.txt -r base_source/requirements-input.txt "pyinstaller>=6.11,<7"
       - run: python -m unittest -v test_key_file test_admin_name test_fusion_admin test_adaptive_display
       - name: Check release tag against the executable version
-        if: github.ref_type == 'tag' || (github.ref == 'refs/heads/v1.13-development' && github.event.head_commit.message == 'Publish FishingAuto V1.15 desktop release')
+        if: github.ref_type == 'tag' || (github.ref == 'refs/heads/v1.13-development' && github.event.head_commit.message == 'Publish FishingAuto V1.16 desktop release')
         shell: pwsh
         run: |
           $tag = $env:GITHUB_REF_NAME
-          if ($env:GITHUB_REF_TYPE -eq 'branch') { $tag = 'v1.15' }
+          if ($env:GITHUB_REF_TYPE -eq 'branch') { $tag = 'v1.16' }
           $version = (Get-Content RELEASE_VERSION.txt -Raw).Trim()
           if ($tag -cne "v$version") { throw "Release tag differs from RELEASE_VERSION.txt" }
           python -c "from release_version import VERSION; from pathlib import Path; from versioning import release_tag; assert Path('RELEASE_VERSION.txt').read_text().strip() == VERSION; release_tag(VERSION)"
@@ -39,7 +39,7 @@ jobs:
           path: dist/SHA256SUMS.txt
           if-no-files-found: error
   publish:
-    if: github.event_name == 'push' && (github.ref_type == 'tag' || (github.ref == 'refs/heads/v1.13-development' && github.event.head_commit.message == 'Publish FishingAuto V1.15 desktop release'))
+    if: github.event_name == 'push' && (github.ref_type == 'tag' || (github.ref == 'refs/heads/v1.13-development' && github.event.head_commit.message == 'Publish FishingAuto V1.16 desktop release'))
     needs: candidate
     runs-on: windows-latest
     permissions:
@@ -61,7 +61,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          if ($env:GITHUB_REF_TYPE -eq 'branch') { $tag = 'v1.15' }
+          if ($env:GITHUB_REF_TYPE -eq 'branch') { $tag = 'v1.16' }
           if ($tag -cnotmatch '^v1\.\d{2,}$') { throw "Invalid desktop release tag" }
           $name = "FishingAuto_V$($tag.Substring(1)).zip"
           $zip = "release/$name"
