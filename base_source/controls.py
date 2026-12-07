@@ -74,6 +74,13 @@ def adaptive_deadband(configured, bar_height):
     return min(configured, max(1.5, configured * bar_height / 90.0))
 
 
+def distance_gain(error, deadband, bar_height):
+    """Increase the position gain as the fish moves beyond the center deadband."""
+    distance = max(0.0, abs(error) - deadband)
+    available = max(1.0, bar_height / 2 - deadband)
+    return .75 + .5 * min(1.0, distance / available)
+
+
 class MinigameControl:
     def __init__(self):
         self.reset()
@@ -135,6 +142,8 @@ class MinigameControl:
         bar_lead = max(-height * .75, min(height * .75, self.bar_speed * horizon))
         fish_lead = max(-height * .50, min(height * .50, self.fish_speed * horizon))
         deadband = adaptive_deadband(cfg['deadband'], height)
-        self.held = control_hold(mid - fish, bar_lead - fish_lead, 1, deadband,
-                                 cfg['control_strength'], self.held)
+        error = mid - fish
+        strength = cfg['control_strength'] * distance_gain(error, deadband, height)
+        self.held = control_hold(error, bar_lead - fish_lead, 1, deadband,
+                                 strength, self.held)
         return bar, deadband, self.held

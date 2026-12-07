@@ -1,6 +1,6 @@
 import unittest
 
-from controls import MinigameControl, adaptive_deadband
+from controls import MinigameControl, adaptive_deadband, distance_gain
 from settings import DEFAULT
 
 
@@ -14,6 +14,20 @@ class MinigameControlTests(unittest.TestCase):
         self.assertEqual(adaptive_deadband(5, 45), 2.5)
         self.assertEqual(adaptive_deadband(5, 26), 1.5)
         self.assertEqual(adaptive_deadband(.5, 26), .5)
+
+    def test_gain_uses_distance_beyond_deadband_and_preserves_symmetry(self):
+        self.assertEqual(distance_gain(5, 5, 90), .75)
+        self.assertLess(distance_gain(15, 5, 90), distance_gain(40, 5, 90))
+        self.assertLess(distance_gain(15, 10, 90), distance_gain(15, 5, 90))
+        self.assertEqual(distance_gain(40, 5, 90), distance_gain(-40, 5, 90))
+        self.assertEqual(distance_gain(100, 5, 90), 1.25)
+
+    def test_same_upward_motion_brakes_near_fish_but_holds_for_distant_fish(self):
+        for fish, expected in ((350, False), (320, True)):
+            with self.subTest(fish=fish):
+                control = MinigameControl()
+                self.assertTrue(control.step((320, 410), fish, 1, self.cfg)[2])
+                self.assertEqual(control.step((318, 408), fish, 1.02, self.cfg)[2], expected)
 
     def test_rejects_single_jump_and_accepts_repeated_change(self):
         start = (320, 410)
