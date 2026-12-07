@@ -59,8 +59,10 @@ with tempfile.TemporaryDirectory() as t:
             raise SystemExit("The desktop ZIP failed its CRC check")
     digest=hash_file(target)
     installed=install_package(target,digest,VERSION,temp/"validated")
-    if hash_file(installed)!=hash_file(binary):
-        raise SystemExit("The extracted executable differs from the built executable")
+    for source in files:
+        relative=source.relative_to(package)
+        if hash_file(installed.parent/relative)!=hash_file(source):
+            raise SystemExit(f"The extracted file differs from its build output: {relative}")
     (out/"SHA256SUMS.txt").write_text(digest+"  "+target.name+"\n",encoding="ascii")
     print("EXE_BYTES",exe_bytes,"ZIP_BYTES",target.stat().st_size,"FILES",len(files))
     print("PACKAGE_SHA256",digest)
