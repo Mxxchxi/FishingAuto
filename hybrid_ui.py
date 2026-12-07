@@ -162,7 +162,7 @@ def install(App, root_path):
         self.tabs=ttk.Notebook(outer); self.tabs.pack(fill="both",expand=True)
         def page(name):
             p=ttk.Frame(self.tabs,padding=5); self.tabs.add(p,text=name); return p
-        dash=page("Dashboard"); tuning=page("Settings"); self.refill_page=page("Refill"); vision=page("Overlay"); logs=page("Logs")
+        dash=page("Dashboard"); tuning=page("Settings"); self.refill_page=page("Refill"); vision=page("Overlay"); self.theme_page=page("Theme"); logs=page("Logs")
         self.dashboard_page=dash;self.overlay_page=vision
         self.dash_scroll=ScrollSurface(dash);self.dash_scroll.pack(fill="both",expand=True);dash=self.dash_scroll.body;self.dashboard_content=dash
         self.overlay_scroll=ScrollSurface(vision);self.overlay_scroll.pack(fill="both",expand=True);vision=self.overlay_scroll.body
@@ -298,7 +298,7 @@ def install(App, root_path):
             self.pro_settings.reflow()
         self.display_layout.finish(adaptive_style)
         self.updater=UpdateControl(self)
-        self.appearance=AppearanceManager(self,tuning)
+        self.appearance=AppearanceManager(self,self.theme_page)
         self.update_engine_status(None)
         import sys
         if getattr(sys,'frozen',False):self.root.after(2000,lambda:self.updater.check(quiet=True))

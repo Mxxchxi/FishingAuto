@@ -14,7 +14,7 @@ class RefillCenterTests(unittest.TestCase):
                 a=App()
                 try:
                     a.tabs.select(a.refill_page);a.root.update();p=a.refill_panel
-                    self.assertEqual([a.tabs.tab(x,"text") for x in a.tabs.tabs()],["Dashboard","Settings","Refill","Overlay","Logs"])
+                    self.assertEqual([a.tabs.tab(x,"text") for x in a.tabs.tabs()],["Dashboard","Settings","Refill","Overlay","Theme","Logs"])
                     for w in [p.switch,*p.controls.values(),p.test_button,p.test_l_button,p.preview_button,p.stop_button,p.save_button,p.reset_button]:
                         reveal(p.surface.canvas,w)
                         c=p.surface.canvas

@@ -115,8 +115,8 @@ SECTIONS=[
 ("refill","การใช้งานระบบ Test","Test functions","Test L ทดสอบเปิดท้ายรถอย่างเดียว Test Refill ทดสอบหนึ่งรอบ ใช้เกม FHD 1920 × 1080 และปิด Inventory ก่อนเริ่ม","Test L opens the trunk only. Test Refill attempts one full sequence. Use a 1920 × 1080 game client and close inventory first."),
 ("refill","ตรวจสอบ Diagnostics","Diagnostics","Offline Detection Preview อ่านภาพในเครื่องเท่านั้น ไม่ควบคุมเกม เมื่อเกิด Error ตรวจไฟล์ล่าสุดใน refill_debug และดู Logs","Offline Detection Preview reads a local image without controlling the game. On failure, inspect the latest refill_debug image and Logs."),
 ("logs","ตรวจสอบ Log","Log viewer","ค้นหา กรองระดับหรือแหล่งที่มา คัดลอก หรือส่งออก Log ปิด Auto Scroll เพื่ออ่านย้อนหลัง Clear Log ไม่ลบไฟล์ประวัติ","Search or filter by level or source, copy or export logs. Disable Auto Scroll to read earlier entries. Clear Log retains disk history."),
-("appearance","เปลี่ยนภาษา","Change language","เลือก TH หรือ EN ในหมวดภาษาและรูปลักษณ์ การเปลี่ยนมีผลทันทีและบันทึกอัตโนมัติ ข้อความทางเทคนิคอาจคงภาษาเดิม","Choose TH or EN under Language & Appearance. The selection applies immediately and is saved. Technical text may retain its original language."),
-("appearance","เปลี่ยนธีมและสี","Change theme and color","เลือกธีม 6 แบบ หรือกดเลือกสีเพื่อกำหนด Accent Color ใช้คืนค่าเริ่มต้นเพื่อกลับไป Dark และล้างสีที่กำหนด","Choose one of six themes or select a custom accent color. Reset to Default restores Dark and clears the custom accent."),
+("appearance","เปลี่ยนภาษา","Change language","เลือก TH หรือ EN ในแท็บธีม การเปลี่ยนมีผลทันทีและบันทึกอัตโนมัติ ข้อความทางเทคนิคอาจคงภาษาเดิม","Choose TH or EN in the Theme tab. The selection applies immediately and is saved. Technical text may retain its original language."),
+("appearance","เปลี่ยนธีมและสี","Change theme and color","ในแท็บธีม เลือกธีม 6 แบบ หรือกดเลือกสีเพื่อกำหนด Accent Color ใช้คืนค่าเริ่มต้นเพื่อกลับไป Dark และล้างสีที่กำหนด","In the Theme tab, choose one of six themes or select a custom accent color. Reset to Default restores Dark and clears the custom accent."),
 ("appearance","การอัปเดตเวอร์ชัน","Update versions","ตรวจสอบอัปเดต หยุด Engine ก่อนติดตั้ง โปรแกรมตรวจ SHA-256 และติดตั้งแยกโฟลเดอร์ เวอร์ชันเดิมยังอยู่สำหรับย้อนกลับ","Check for updates. Stop the engine before installing. The updater verifies SHA-256 and stages a separate version. Keep the old version for rollback."),
 ("logs","การแก้ปัญหาเบื้องต้น","Troubleshooting","เมื่อพบ Error ให้หยุด Engine ตรวจข้อความและไฟล์ Log หากเปิด EXE ไม่ได้ ให้แตก ZIP ใหม่ทั้งชุดและตรวจ startup-error.log","On errors, stop the engine and inspect Logs. If the EXE does not start, extract the complete ZIP again and inspect startup-error.log."),
 ("dashboard","หยุดและปิดโปรแกรม","Stop and close","กด F10 เพื่อหยุด รอจนสถานะหยุดแล้วจึงปิดหน้าต่าง หลีกเลี่ยงการบังคับปิดระหว่างส่งคำสั่งหรืออัปเดต","Press F10 to stop. Wait for the stopped state before closing. Avoid forced termination during input or an update."),
@@ -148,7 +148,7 @@ def capture_ui(env,language):
             result=annotate(img,rects);result.save(IMAGES/f"{language}_{name}.png");out[name]=result
         shot("dashboard",a.dashboard_page,[a.start_button,a.global_save,a.tabs])
         shot("settings",a.tuning_page,[a.pro_settings.name_label,a.pro_settings.save_button],a.pro_settings.canvas)
-        shot("appearance",a.tuning_page,[a.appearance.panel])
+        shot("appearance",a.theme_page,[a.appearance.panel])
         shot("refill",a.refill_page,[a.refill_panel.test_button,a.refill_panel.test_l_button,a.refill_panel.preview_button],a.refill_panel.surface.canvas)
         shot("overlay",a.overlay_page,[a.test_button,a.game_switch],a.overlay_scroll.canvas)
         shot("logs",a.tabs.tabs()[-1],[a.log_viewer.text])

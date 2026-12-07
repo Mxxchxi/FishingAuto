@@ -97,7 +97,7 @@ class AppearanceManager:
         self.base_styles={n:(self.styles.configure(n) or {},self.styles.map(n) or {}) for n in STYLE_NAMES}
         self.original_text=weakref.WeakKeyDictionary();self.original_colors=weakref.WeakKeyDictionary();self.mirrors=[]
         self.tab_names=[(x,app.tabs.tab(x,"text")) for x in app.tabs.tabs()]
-        box=ttk.Frame(parent,style="Card.TFrame",padding=5);box.pack(fill="x",before=app.pro_settings,pady=(0,4))
+        box=ttk.Frame(parent,style="Card.TFrame",padding=5);box.pack(fill="x",pady=(0,4))
         self.panel=box
         self.lang_var=tk.StringVar(value=self.language);self.theme_var=tk.StringVar(value=self.theme)
         ttk.Label(box,text="Language & Appearance",style="Muted.TLabel").grid(row=0,column=0,columnspan=4,sticky="w")
