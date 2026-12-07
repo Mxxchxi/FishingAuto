@@ -54,6 +54,8 @@ class ScrollSurface(ttk.Frame):
         if w<2 or h<2:return
         if self.callback and w!=self.last_width:
             self.last_width=w;self.callback(w,h)
+            # Re-measure after Tk finishes the new grid geometry.
+            self.queue();return
         width=max(w,self.body.winfo_reqwidth());height=max(h,self.body.winfo_reqheight())
         self.canvas.itemconfigure(self.item,width=width,height=height)
         self.canvas.configure(scrollregion=(0,0,width,height))

@@ -142,6 +142,9 @@ record_text=tk.StringVar(value="0 records")
 ttk.Label(filters,textvariable=record_text,style="Muted.TLabel").pack(side="left",padx=4)
 table_frame=ttk.Frame(frame,style="Card.TFrame");table_frame.pack(fill="both",expand=True)
 table_frame.rowconfigure(0,weight=1);table_frame.columnconfigure(0,weight=1)
+# Table columns already have their own horizontal scrollbar. Do not let
+# their combined requested width expand the entire workspace.
+table_frame.configure(width=480,height=180);table_frame.grid_propagate(False)
 COLUMNS=("name","state","days","expiry","remaining","device","copy")
 HEADINGS=("Name","Status","Days","Expiry (ICT)","Remaining","HWID","Copy")
 tree=ttk.Treeview(table_frame,columns=COLUMNS,show="headings",selectmode="browse",height=5)
@@ -418,7 +421,9 @@ admin_surface.callback=reflow_admin
 reflow_admin(960,640)
 admin_surface.bind_children()
 def resize_admin(ratio):
-    style.configure("Treeview",rowheight=max(18,round(28*ratio)))
+    rowheight=max(18,round(28*ratio))
+    style.configure("Treeview",rowheight=rowheight)
+    table_frame.configure(height=max(125,5*rowheight+38))
     style.configure("TButton",padding=(4,2) if ratio<.95 else (6,4))
     admin_surface.last_width=None;admin_surface.queue()
 def close_admin():
