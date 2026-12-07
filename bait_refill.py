@@ -78,7 +78,7 @@ def run_refill(scan,key,click,guard,wait,log,clock=time.monotonic,timeout=REFILL
     """Each phase must be observed twice. No retries of clicks, no blind confirmation."""
     def get():
         guard();return scan()
-    def phase(label,predicate,target=None):
+    def phase(label,predicate,target=None,error=None):
         deadline=clock()+timeout;previous=None
         while clock()<deadline:
             hits=get()
@@ -90,13 +90,15 @@ def run_refill(scan,key,click,guard,wait,log,clock=time.monotonic,timeout=REFILL
                 else:previous=None
             else:previous=None
             wait(.10)
-        raise RefillError("REFILL_TIMEOUT: "+label+"; stop and inspect inventory manually")
+        raise RefillError((error or "REFILL_TIMEOUT: "+label)+"; stop and inspect inventory manually")
     inv=lambda h:"inventory" in h
     modal=lambda h:inv(h) and all(k in h for k in ("take","modal_bait","confirm"))
     storage=lambda h:inv(h) and "storage" in h
     try:
         if "inventory" in get():raise RefillError("REFILL_INVENTORY_ALREADY_OPEN; close it and restart")
         log("Open inventory (L)");guard();key("L")
+        phase("trunk open",lambda h:storage(h) and "take" not in h,error="REFILL_TRUNK_NOT_OPEN: inventory/storage markers not verified")
+        log("Trunk open verified")
         loc=phase("right-side worm bait",lambda h:storage(h) and "take" not in h and "bait" in h,"bait")
         log("Worm bait located");guard();click(loc,2)
         loc=phase("Take Item / MAX",lambda h:modal(h) and "max" in h,"max")

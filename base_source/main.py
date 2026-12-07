@@ -83,6 +83,38 @@ def region(h):
         if not U.ClientToScreen(h,C.byref(p)) or not U.ClientToScreen(h,C.byref(q)):raise RuntimeError('Cannot get game client area')
         return dict(left=p.x,top=p.y,width=q.x-p.x,height=q.y-p.y)
 
+REFILL_L_HOLD=.150
+REFILL_FOCUS_SETTLE=1.0
+REFILL_RECOVERY_WAIT=2.0
+
+def refill_context(h,stop,previous,observe,log):
+    """Wait only for the original game to regain focus; never steal focus mid-sequence."""
+    if stop.is_set():raise RefillCancelled()
+    if not U.IsWindow(h):raise RefillError("REFILL_WINDOW_CLOSED")
+    fg=U.GetForegroundWindow()
+    minimized=bool(U.IsIconic(h))
+    if fg!=h or minimized:
+        code="REFILL_GAME_MINIMIZED" if minimized else "REFILL_FOCUS_LOST"
+        log(f"{code}: expected={h}, foreground={fg}; no input")
+        if not observe:raise RefillError(code+"; input cancelled")
+        for _ in range(round(REFILL_RECOVERY_WAIT/.10)):
+            if stop.wait(.10):raise RefillCancelled()
+            if not U.IsWindow(h):raise RefillError("REFILL_WINDOW_CLOSED")
+            if U.GetForegroundWindow()==h and not U.IsIconic(h):
+                log("REFILL_FOCUS_RECOVERED: original game foreground verified")
+                break
+        else:raise RefillError(code+"; original window did not recover")
+        recovered=True
+    else:recovered=False
+    current=region(h)
+    if current["width"]<640 or current["height"]<360 or abs(current["width"]/max(1,current["height"])-16/9)>.09:
+        raise RefillError("REFILL_CLIENT_UNSUPPORTED: "+str(current))
+    changed=current!=previous
+    if changed:
+        log(f"REFILL_CLIENT_CHANGED: {previous} -> {current}")
+        if not observe:raise RefillError("REFILL_CLIENT_CHANGED; stale input cancelled")
+    return current,changed or recovered
+
 class Engine:
     def __init__(self,cfg,events):
         self.cfg=cfg;self.events=events;self.latest=None;self.overlay_live=False;self.stop=threading.Event();self.keys=Keys(U,cfg['minigame_control']);self.success=0;self.fail=0;self.unknown=0;self.started=time.monotonic()
@@ -91,40 +123,66 @@ class Engine:
     def refill_bait(self,cap,h,rect,vision,test=False):
         self.keys.release();self.latest=None
         self.refill_event('begin',test=test)
-        last_frame=None;last_scores={};last_report=-float('inf')
-        def guard():
-            if self.stop.is_set():raise RefillCancelled()
-            if U.GetForegroundWindow()!=h or not U.IsWindow(h) or U.IsIconic(h) or region(h)!=rect:
-                raise RefillError("REFILL_FOCUS_OR_CLIENT_CHANGED; inspect inventory manually")
+        last_frame=None;last_scores={};last_report=-float('inf');last_rect=dict(rect)
+        generation=0;seen_generation=-1
+        def diagnostic(message):
+            self.refill_event("diagnostic",message=message);self.post("log","Refill: "+message)
+        def guard(observe=True):
+            nonlocal rect,generation
+            current,changed=refill_context(h,self.stop,rect,observe,diagnostic)
+            rect=current
+            if changed:generation+=1
+        def input_guard():
+            guard(False)
+            if generation!=seen_generation:raise RefillError("REFILL_OBSERVATION_STALE; fresh detection required")
+
         def wait(seconds):
             if self.stop.wait(seconds):raise RefillCancelled()
             guard()
         def scan():
-            nonlocal last_frame,last_scores,last_report
+            nonlocal last_frame,last_scores,last_report,last_rect,seen_generation
             guard()
-            raw=validate_frame(cap.grab(rect),4,"REFILL_FRAME")
+            capture_rect=dict(rect);capture_generation=generation
+            raw=validate_frame(cap.grab(capture_rect),4,"REFILL_FRAME")
             guard()
+            if generation!=capture_generation:return {}
             frame=cv2.cvtColor(raw,cv2.COLOR_BGRA2BGR)
-            hits=vision.scan(frame);last_frame=frame;last_scores=dict(vision.last_scores)
+            hits=vision.scan(frame);last_frame=frame;last_scores=dict(vision.last_scores);last_rect=capture_rect
+            previous=seen_generation;seen_generation=generation
+            if previous>=0 and previous!=generation:hits={}
+
             now=time.monotonic()
             if now-last_report>=1.0:
                 self.refill_event("diagnostic",message=score_summary(last_scores));last_report=now
             return hits
         def key(name):
-            guard();vk=ord("L") if name=="L" else 27
-            self.keys.key(vk)
-            try:wait(.04)
-            finally:self.keys.key(vk,True)
-        def click(point,count):
+            input_guard();vk=ord("L") if name=="L" else 27
+            hold=REFILL_L_HOLD if name=="L" else .04
+            try:
+                self.keys.key(vk)
+                diagnostic(f"INPUT {name} DOWN: Windows accepted SendInput; hold={hold*1000:.0f}ms")
+                try:
+                    if self.stop.wait(hold):raise RefillCancelled()
+                finally:self.keys.key(vk,True)
+                diagnostic(f"INPUT {name} UP: Windows accepted SendInput; game response not yet verified")
+            except RefillCancelled:raise
+            except Exception as exc:raise RefillError(f"REFILL_INPUT_FAILED: {name}: {exc}") from exc
+            # A subsequent observation can recover; never hold a key during focus recovery.
             guard()
+
+        def click(point,count):
+            input_guard()
             x,y=physical_point(rect,point)
             with physical_pixels():
                 if not U.SetCursorPos(x,y):raise RefillError("REFILL_CURSOR_MOVE_FAILED")
             for i in range(count):
-                guard();self.keys.mouse()
-                try:wait(.035)
+                input_guard();self.keys.mouse()
+                try:
+                    if self.stop.wait(.035):raise RefillCancelled()
                 finally:self.keys.mouse(True)
-                if i+1<count:wait(.08)
+                if i+1<count:
+                    if self.stop.wait(.08):raise RefillCancelled()
+                    input_guard()
         def log(message):
             self.post("log","Refill: "+message);self.post("status","REFILLING BAIT | "+message)
             self.refill_event("phase",message=message)
@@ -135,7 +193,7 @@ class Engine:
         except Exception as exc:
             if last_frame is not None:
                 try:
-                    image,meta=save_refill_debug(last_frame,last_scores,rect,exc)
+                    image,meta=save_refill_debug(last_frame,last_scores,last_rect,exc)
                     message="Debug saved locally: "+str(image)+" | "+str(meta)
                     self.refill_event("diagnostic",message=score_summary(last_scores));self.refill_event("diagnostic",message=message);self.post("log",message)
                 except Exception as debug_exc:self.post("log","Refill debug write failed: "+str(debug_exc))
@@ -150,7 +208,7 @@ class Engine:
             if self.stop.is_set():raise RefillCancelled()
             h=find_refill_window(self.cfg["window"])
             focus_refill_window(h,self.stop)
-            if self.stop.wait(.25):raise RefillCancelled()
+            if self.stop.wait(REFILL_FOCUS_SETTLE):raise RefillCancelled()
             title=window_title(h)
             if U.GetForegroundWindow()!=h or not U.IsWindow(h) or U.IsIconic(h) or self.cfg["window"].strip().casefold() not in title.casefold() or "fishingauto" in title.casefold():raise RefillError("REFILL_TEST_GAME_NOT_FOCUSED")
             self.refill_event("diagnostic",message="Game foreground verified")

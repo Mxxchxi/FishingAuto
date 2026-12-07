@@ -5,8 +5,8 @@ from responsive_ui import ScrollSurface, grid_flow, columns_for
 from bait_refill import REFILL_KEYS
 from settings import DEFAULT
 
-STEPS=("Open inventory (L)","Detect worm bait / double click","Verify Take Item / click MAX","Verify MAX / click CONFIRM","Verify confirm / close inventory","Inventory closed")
-PHASES={"Open inventory (L)":0,"Worm bait located":1,"Take Item verified":2,"MAX verified":3,"Confirm accepted by UI; transferred quantity not verified":4,"Refill sequence completed":5}
+STEPS=("Open inventory (L)","Verify trunk open","Detect worm bait / double click","Verify Take Item / click MAX","Verify MAX / click CONFIRM","Verify confirm / close inventory","Inventory closed")
+PHASES={"Open inventory (L)":0,"Trunk open verified":1,"Worm bait located":2,"Take Item verified":3,"MAX verified":4,"Confirm accepted by UI; transferred quantity not verified":5,"Refill sequence completed":6}
 class RefillPanel(ttk.Frame):
     def __init__(self,parent,app):
         super().__init__(parent);self.app=app
@@ -94,7 +94,7 @@ class RefillPanel(ttk.Frame):
             if message in PHASES:
                 i=PHASES[message]
                 for j in range(i):self.sequence[j].set("PASS")
-                self.sequence[i].set("PASS" if i==5 else "ACTIVE")
+                self.sequence[i].set("PASS" if i==len(STEPS)-1 or message=="Trunk open verified" else "ACTIVE")
         elif kind=="end":
             self.running=False;result=data["result"];self.status.set(result);self.last_result=result
             if data["test"]:self.test_text.set(result+" — "+data.get("message",""))

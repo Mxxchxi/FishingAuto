@@ -47,7 +47,7 @@ class RefillCenterTests(unittest.TestCase):
             p.event(dict(kind="begin",test=True));p.event(dict(kind="focus",message="Activating game"))
             self.assertEqual(p.status.get(),"FOCUSING GAME")
             p.event(dict(kind="diagnostic",message="bait=0.82/0.87 MISS"));self.assertIn("bait=0.82",p.log.get("1.0","end"))
-            p.event(dict(kind="phase",message="MAX verified"));self.assertEqual(p.sequence[3].get(),"ACTIVE")
+            p.event(dict(kind="phase",message="MAX verified"));self.assertEqual(p.sequence[4].get(),"ACTIVE")
             p.event(dict(kind="end",test=True,result="PASS",message="UI complete"));self.assertEqual(p.total,1);self.assertEqual(p.tests,1)
             p.event(dict(kind="begin",test=False));p.event(dict(kind="end",test=False,result="FAIL",message="timeout"));self.assertEqual(p.total,1)
             p.event(dict(kind="schedule",next="9 Rounds"));self.assertEqual(p.next_text.get(),"9 Rounds")
