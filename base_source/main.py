@@ -10,6 +10,7 @@ from tkinter import ttk
 import cv2, numpy as np, mss
 from PIL import Image, ImageTk
 from detector import Detector, validate_frame
+from bait_refill import RefillSchedule, RefillVision, RefillError, RefillCancelled, run_refill, physical_point
 from overlay import GameOverlay, captured_overlay
 from controls import Keys, BiteGate, INPUT, control_hold
 
@@ -53,11 +54,44 @@ class Engine:
     def __init__(self,cfg,events):
         self.cfg=cfg;self.events=events;self.latest=None;self.overlay_live=False;self.stop=threading.Event();self.keys=Keys(U,cfg['minigame_control']);self.success=0;self.fail=0;self.unknown=0;self.started=time.monotonic()
     def post(self,k,v):self.events.put((k,v))
+    def refill_bait(self,cap,h,rect,vision):
+        self.keys.release();self.latest=None
+        def guard():
+            if self.stop.is_set():raise RefillCancelled()
+            if U.GetForegroundWindow()!=h or not U.IsWindow(h) or U.IsIconic(h) or region(h)!=rect:
+                raise RefillError("REFILL_FOCUS_OR_CLIENT_CHANGED; inspect inventory manually")
+        def wait(seconds):
+            if self.stop.wait(seconds):raise RefillCancelled()
+            guard()
+        def scan():
+            guard()
+            raw=validate_frame(cap.grab(rect),4,"REFILL_FRAME")
+            return vision.scan(cv2.cvtColor(raw,cv2.COLOR_BGRA2BGR))
+        def key(name):
+            guard();vk=ord("L") if name=="L" else 27
+            self.keys.key(vk)
+            try:wait(.04)
+            finally:self.keys.key(vk,True)
+        def click(point,count):
+            guard()
+            x,y=physical_point(rect,point)
+            with physical_pixels():
+                if not U.SetCursorPos(x,y):raise RefillError("REFILL_CURSOR_MOVE_FAILED")
+            for i in range(count):
+                guard();self.keys.mouse()
+                try:wait(.035)
+                finally:self.keys.mouse(True)
+                if i+1<count:wait(.08)
+        def log(message):
+            self.post("log","Refill: "+message);self.post("status","REFILLING BAIT | "+message)
+        return run_refill(scan,key,click,guard,wait,log)
     def run(self):
         gate=BiteGate(self.cfg['bite_rearm']); desired_hold=False; active=False; awaiting=0; last_start=0; last_wait=0; last_preview=0; counted=False; prev=None; vel=0.; prev_state=''; h=None; sent_start=False; last_mini=0; round_started=0; timeout_reported=False; last_diag=0; last_focus=None; last_action=None; last_rect=None
         self.post('log',f"Mode: {'PREVIEW - no input' if self.cfg['dry_run'] else 'LIVE - input enabled'} | Auto Fishing={self.cfg['auto_fishing']} | Auto Minigame={self.cfg['auto_minigame']} | Control={self.cfg['minigame_control']}")
         try:
             d=Detector(self.cfg)
+            refill=RefillSchedule(self.cfg,self.started);vision=RefillVision() if refill.enabled else None
+            if refill.enabled:self.post('log',f'Refill enabled: {refill.mode}, {refill.rounds} rounds / {refill.seconds//60} minutes')
             self.post('log',f'Asset check: {len(d.templates)}/12 templates ready')
             with (getattr(mss, 'MSS', None) or mss.mss)() as cap:
                 while not self.stop.is_set():
@@ -66,7 +100,7 @@ class Engine:
                     if fg and cfg['window'].lower() in window_title(fg).lower() and 'FishingAuto' not in window_title(fg):h=fg
                     elif not h or not U.IsWindow(h):h=find_window(cfg['window'])
                     if not h or fg!=h or U.IsIconic(h):
-                        self.latest=None;self.keys.release();desired_hold=False;prev=None
+                        self.latest=None;self.keys.release();desired_hold=False;prev=None;refill.interrupt()
                         msg=f"Window not found: {cfg['window']}" if not h else 'Game not focused: '+window_title(h)
                         if msg!=last_focus:self.post('log',msg);last_focus=msg
                         self.post('status',msg);self.stop.wait(.15);continue
@@ -75,7 +109,7 @@ class Engine:
                     if rect!=last_rect:
                         self.post('log',f'Capture client: {rect}');last_rect=rect
                     if rect['width']<640 or rect['height']<360 or abs(rect['width']/max(1,rect['height'])-16/9)>.09:
-                        self.latest=None;self.keys.release();desired_hold=False;prev=None;self.post('status',f"Unsupported client: {rect['width']}x{rect['height']} (use 16:9)");self.stop.wait(.3);continue
+                        self.latest=None;self.keys.release();desired_hold=False;prev=None;refill.interrupt();self.post('status',f"Unsupported client: {rect['width']}x{rect['height']} (use 16:9)");self.stop.wait(.3);continue
                     raw=validate_frame(cap.grab(rect),4,'CAPTURE_FRAME');f=cv2.cvtColor(raw,cv2.COLOR_BGRA2BGR);f=cv2.resize(f,(1920,1080));
                     if self.overlay_live and captured_overlay(f):
                         self.latest=None;self.keys.release();desired_hold=False;prev=None;self.overlay_live=False;self.post('overlay_error','Overlay appeared in capture; disabled to prevent false detections.');self.stop.wait(.15);continue
@@ -83,6 +117,7 @@ class Engine:
                     if s!=prev_state or now-last_diag>=3:
                         scores=' '.join(f'{k}={v:.2f}' for k,v in r['scores'].items())
                         self.post('log',f"Detect {s.upper()} | {scores} | fish={r['fish']} bar={r['bar']}");last_diag=now
+                    if s in ('wait','bite','mini'):refill.interrupt()
                     if s=='wait':last_wait=now;sent_start=False
                     if s=='bite':
                         last_wait=now
@@ -119,14 +154,19 @@ class Engine:
                         if s in ('success','failure') and active and not counted:
                             if s=='success':self.success+=1;self.post('log','Catch confirmed')
                             else:self.fail+=1;self.post('log','Fish escaped: failure confirmed')
-                            counted=True;active=False;last_wait=now
+                            counted=True;active=False;last_wait=now;refill.completed(now)
                             if s=='failure' and not cfg['auto_recovery']:self.stop.set()
                             if not cfg['auto_restart']:
                                 self.post('log','Auto Restart off: stopping');self.stop.set()
                         elif active and now-last_mini>cfg['result_timeout']:
                             self.unknown+=1;active=False;self.post('log','Result not recognized; counted as unknown, not a confirmed failure')
                             if not cfg['auto_recovery'] or not cfg['auto_restart']:self.stop.set()
-                        if s=='idle' and not active and cfg['start_key'] and cfg['auto_fishing'] and (not sent_start or cfg['auto_restart'] and cfg['auto_recovery']) and now-max(last_wait,last_start,self.started)>cfg['restart_delay']:
+                        if refill.ready(s,active,now) and not self.stop.is_set():
+                            self.post('stats',(self.success,self.fail,self.unknown,int(now-self.started)))
+                            if not self.refill_bait(cap,h,rect,vision):break
+                            refill.finished(time.monotonic());last_wait=time.monotonic();last_start=last_wait;sent_start=False
+                            self.post('status','IDLE | Refill sequence completed');continue
+                        if s=='idle' and not active and not (refill.due and refill.safe) and cfg['start_key'] and cfg['auto_fishing'] and (not sent_start or cfg['auto_restart'] and cfg['auto_recovery']) and now-max(last_wait,last_start,self.started)>cfg['restart_delay']:
                             if not dry and not self.stop.is_set() and U.GetForegroundWindow()==h:self.keys.tap(cfg['start_key'],cfg['start_ms']/1000)
                             last_start=now;sent_start=True;self.post('log','Configured start key sent'+(' (preview)' if dry else ''))
                     if s=='mini' and action!=last_action:
