@@ -13,6 +13,7 @@ from detector import Detector, validate_frame
 from bait_refill import RefillSchedule, RefillVision, RefillError, RefillCancelled, run_refill, physical_point, score_summary, save_refill_debug
 from overlay import GameOverlay, captured_overlay
 from controls import Keys, BiteGate, INPUT, control_hold
+from refill_keyboard import RefillKeyboard
 
 ROOT=Path(__file__).parent
 from settings import DEFAULT, RANGES, ADVANCED, validate
@@ -117,12 +118,13 @@ def refill_context(h,stop,previous,observe,log):
 
 class Engine:
     def __init__(self,cfg,events):
-        self.cfg=cfg;self.events=events;self.latest=None;self.overlay_live=False;self.stop=threading.Event();self.keys=Keys(U,cfg['minigame_control']);self.success=0;self.fail=0;self.unknown=0;self.started=time.monotonic()
+        self.cfg=cfg;self.events=events;self.latest=None;self.overlay_live=False;self.stop=threading.Event();self.keys=Keys(U,cfg['minigame_control']);self.success=0;self.fail=0;self.unknown=0;self.started=time.monotonic();self.refill_trunk_only=False
     def post(self,k,v):self.events.put((k,v))
     def refill_event(self,kind,**fields):self.post('refill_event',dict(kind=kind,**fields))
     def refill_bait(self,cap,h,rect,vision,test=False):
         self.keys.release();self.latest=None
-        self.refill_event('begin',test=test)
+        trunk_only=bool(test and self.refill_trunk_only)
+        self.refill_event('begin',test=test,trunk_only=trunk_only)
         last_frame=None;last_scores={};last_report=-float('inf');last_rect=dict(rect)
         generation=0;seen_generation=-1
         def diagnostic(message):
@@ -156,18 +158,19 @@ class Engine:
                 self.refill_event("diagnostic",message=score_summary(last_scores));last_report=now
             return hits
         def key(name):
-            input_guard();vk=ord("L") if name=="L" else 27
-            hold=REFILL_L_HOLD if name=="L" else .04
+            input_guard()
             try:
-                self.keys.key(vk)
-                diagnostic(f"INPUT {name} DOWN: Windows accepted SendInput; hold={hold*1000:.0f}ms")
-                try:
-                    if self.stop.wait(hold):raise RefillCancelled()
-                finally:self.keys.key(vk,True)
-                diagnostic(f"INPUT {name} UP: Windows accepted SendInput; game response not yet verified")
+                if name=="L":
+                    keyboard=RefillKeyboard(self.cfg["refill_input_method"],self.keys,U)
+                    keyboard.tap(self.cfg["refill_hold_ms"],self.stop,input_guard,diagnostic)
+                else:
+                    self.keys.key(27)
+                    try:
+                        if self.stop.wait(.04):raise RefillCancelled()
+                    finally:self.keys.key(27,True)
+                    diagnostic("INPUT ESC: SendInput returned without error")
             except RefillCancelled:raise
             except Exception as exc:raise RefillError(f"REFILL_INPUT_FAILED: {name}: {exc}") from exc
-            # A subsequent observation can recover; never hold a key during focus recovery.
             guard()
 
         def click(point,count):
@@ -187,8 +190,8 @@ class Engine:
             self.post("log","Refill: "+message);self.post("status","REFILLING BAIT | "+message)
             self.refill_event("phase",message=message)
         try:
-            ok=run_refill(scan,key,click,guard,wait,log)
-            self.refill_event("end",test=test,result="PASS" if ok else "CANCELLED",message="UI sequence complete; quantity not verified" if ok else "Stopped by user")
+            ok=run_refill(scan,key,click,guard,wait,log,trunk_only=True) if trunk_only else run_refill(scan,key,click,guard,wait,log)
+            self.refill_event("end",test=test,trunk_only=trunk_only,result="PASS" if ok else "CANCELLED",message=("Trunk verified; left open for inspection" if trunk_only else "UI sequence complete; quantity not verified") if ok else "Stopped by user")
             return ok
         except Exception as exc:
             if last_frame is not None:
@@ -197,18 +200,19 @@ class Engine:
                     message="Debug saved locally: "+str(image)+" | "+str(meta)
                     self.refill_event("diagnostic",message=score_summary(last_scores));self.refill_event("diagnostic",message=message);self.post("log",message)
                 except Exception as debug_exc:self.post("log","Refill debug write failed: "+str(debug_exc))
-            self.refill_event("end",test=test,result="FAIL",message=str(exc));raise
+            self.refill_event("end",test=test,trunk_only=trunk_only,result="FAIL",message=str(exc));raise
     def run_refill_test(self):
         """Use the same worker and stop event as the fishing engine, without casting."""
         entered=False
         try:
-            self.refill_event("begin",test=True)
+            self.refill_event("begin",test=True,trunk_only=self.refill_trunk_only)
             self.refill_event("focus",message="Finding and activating game window")
             self.post("status","REFILL TEST | Activating game")
             if self.stop.is_set():raise RefillCancelled()
             h=find_refill_window(self.cfg["window"])
             focus_refill_window(h,self.stop)
-            if self.stop.wait(REFILL_FOCUS_SETTLE):raise RefillCancelled()
+            self.refill_event("diagnostic",message=f"Input method: {self.cfg['refill_input_method']}; hold={self.cfg['refill_hold_ms']}ms; focus delay={self.cfg['refill_focus_delay_ms']}ms")
+            if self.stop.wait(self.cfg["refill_focus_delay_ms"]/1000):raise RefillCancelled()
             title=window_title(h)
             if U.GetForegroundWindow()!=h or not U.IsWindow(h) or U.IsIconic(h) or self.cfg["window"].strip().casefold() not in title.casefold() or "fishingauto" in title.casefold():raise RefillError("REFILL_TEST_GAME_NOT_FOCUSED")
             self.refill_event("diagnostic",message="Game foreground verified")
@@ -227,9 +231,9 @@ class Engine:
                     if self.stop.wait(.12):raise RefillCancelled()
                 entered=True;self.refill_bait(cap,h,rect,vision,test=True)
         except RefillCancelled:
-            if not entered:self.refill_event("end",test=True,result="CANCELLED",message="Stopped by user")
+            if not entered:self.refill_event("end",test=True,trunk_only=self.refill_trunk_only,result="CANCELLED",message="Stopped by user")
         except Exception as exc:
-            if not entered:self.refill_event("end",test=True,result="FAIL",message=str(exc))
+            if not entered:self.refill_event("end",test=True,trunk_only=self.refill_trunk_only,result="FAIL",message=str(exc))
             self.post("error",str(exc));self.post("log",traceback.format_exc())
         finally:
             self.latest=None

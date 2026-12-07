@@ -6,7 +6,7 @@ set "STEP=Project files"
 echo ==========================================
 echo   FishingAuto - Check / Install / Run
 echo ==========================================
-for %%F in (main.py detector.py requirements.txt) do (
+for %%F in (main.py detector.py requirements.txt requirements-input.txt) do (
     if not exist "%%F" (
         echo [ERROR] Missing %%F. Put this BAT beside main.py.
         goto fail
@@ -66,6 +66,9 @@ set "STEP=Install missing Python packages"
 echo [CHECK] OpenCV, NumPy, MSS, Pillow from requirements.txt
 "%VPY%" -m pip --disable-pip-version-check install --only-binary=:all: -r requirements.txt
 if errorlevel 1 goto fail
+set "STEP=Install keyboard input libraries"
+"%VPY%" -m pip --disable-pip-version-check install -r requirements-input.txt
+if errorlevel 1 goto fail
 "%VPY%" -m pip check
 if errorlevel 1 goto fail
 set "STEP=Import test"
@@ -90,6 +93,9 @@ set "STEP=Import test after runtime install"
 "%VPY%" -c "import cv2,numpy,mss,tkinter; from PIL import Image,ImageTk; print('[OK] All imports passed')"
 if errorlevel 1 goto fail
 :ready
+set "STEP=Keyboard input imports"
+"%VPY%" -c "import pyautogui,pydirectinput,pynput.keyboard; print('[OK] Keyboard input libraries available')"
+if errorlevel 1 goto fail
 set "STEP=Detection asset integrity"
 "%VPY%" detector.py
 if errorlevel 1 goto fail

@@ -7,7 +7,7 @@ import numpy as np
 from bait_templates import load
 from detector import validate_frame
 
-REFILL_KEYS=("auto_refill_bait","refill_mode","refill_rounds","refill_minutes")
+REFILL_KEYS=("auto_refill_bait","refill_mode","refill_rounds","refill_minutes","refill_input_method","refill_hold_ms","refill_focus_delay_ms")
 ROIS={"inventory":(150,95,280,150),"storage":(650,95,750,155),"bait":(685,163,960,540),"take":(530,275,660,340),"modal_bait":(540,335,620,425),"max":(760,335,830,385),"confirm":(690,435,810,487),"maxed":(780,390,830,432)}
 THRESHOLDS={"inventory":.91,"storage":.91,"bait":.87,"take":.91,"modal_bait":.89,"max":.91,"confirm":.91,"maxed":.92}
 REFILL_TIMEOUT=10.0
@@ -74,7 +74,7 @@ def physical_point(rect,point):
     if not (0<=x<960 and 0<=y<540):raise RefillError("REFILL_TARGET_OUTSIDE_CLIENT")
     return (rect["left"]+min(rect["width"]-1,round(x*rect["width"]/960)),rect["top"]+min(rect["height"]-1,round(y*rect["height"]/540)))
 
-def run_refill(scan,key,click,guard,wait,log,clock=time.monotonic,timeout=REFILL_TIMEOUT):
+def run_refill(scan,key,click,guard,wait,log,clock=time.monotonic,timeout=REFILL_TIMEOUT,trunk_only=False):
     """Each phase must be observed twice. No retries of clicks, no blind confirmation."""
     def get():
         guard();return scan()
@@ -99,6 +99,7 @@ def run_refill(scan,key,click,guard,wait,log,clock=time.monotonic,timeout=REFILL
         log("Open inventory (L)");guard();key("L")
         phase("trunk open",lambda h:storage(h) and "take" not in h,error="REFILL_TRUNK_NOT_OPEN: inventory/storage markers not verified")
         log("Trunk open verified")
+        if trunk_only:return True
         loc=phase("right-side worm bait",lambda h:storage(h) and "take" not in h and "bait" in h,"bait")
         log("Worm bait located");guard();click(loc,2)
         loc=phase("Take Item / MAX",lambda h:modal(h) and "max" in h,"max")

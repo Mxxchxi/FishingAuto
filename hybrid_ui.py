@@ -51,7 +51,7 @@ def install(App, root_path):
             messagebox.showerror("Start failed",str(exc),parent=self.root)
         finally:self.starting=False
         self.update_engine_status(None)
-    def start_refill_test(self):
+    def start_refill_test(self,trunk_only=False):
         if self.starting or (self.worker and self.worker.is_alive()) or not self.license_allowed:return
         if self.pro_settings.invalid:self.pro_settings.reveal_invalid();return
         from main import Engine
@@ -60,9 +60,9 @@ def install(App, root_path):
             if self.test_overlay_window is not None:
                 self.test_overlay_window.destroy();self.test_overlay_window=None;self.test_until=0;self.test_button.configure(text="Test Overlay")
             self.refill_testing=True
-            self.engine=Engine(cfg,self.q);self.worker=threading.Thread(target=self.engine.run_refill_test,daemon=True)
+            self.engine=Engine(cfg,self.q);self.engine.refill_trunk_only=trunk_only;self.worker=threading.Thread(target=self.engine.run_refill_test,daemon=True)
             self.worker.start()
-            self.status.set("REFILL TEST | Activating game")
+            self.status.set(("TEST L" if trunk_only else "REFILL TEST")+" | Activating game")
         except Exception as exc:
             self.refill_testing=False;self.refill_panel.event(dict(kind="end",test=True,result="FAIL",message=str(exc)))
             self.write("REFILL TEST ERROR: "+str(exc))

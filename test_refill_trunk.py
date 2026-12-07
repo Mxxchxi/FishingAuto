@@ -30,7 +30,7 @@ class TrunkTests(unittest.TestCase):
             with self.assertRaisesRegex(RefillError,"REFILL_CLIENT_CHANGED"):main.refill_context(1,stop,RECT,False,log)
     def test_key_hold_and_release(self):
         for cancel in (False,True):
-            e=main.Engine(DEFAULT.copy(),queue.Queue());e.keys=Mock();e.stop=Mock();e.stop.is_set.return_value=False;e.stop.wait.return_value=cancel
+            e=main.Engine(dict(DEFAULT,refill_input_method="Virtual Key"),queue.Queue());e.keys=Mock();e.stop=Mock();e.stop.is_set.return_value=False;e.stop.wait.return_value=cancel
             cap=Mock();cap.grab.return_value=np.zeros((768,1360,4),np.uint8)
             def sequence(scan,key,click,guard,wait,log):
                 scan();key("L");return True
@@ -38,7 +38,7 @@ class TrunkTests(unittest.TestCase):
                 if cancel:
                     with self.assertRaises(RefillCancelled):e.refill_bait(cap,1,RECT,RefillVision(),test=True)
                 else:self.assertTrue(e.refill_bait(cap,1,RECT,RefillVision(),test=True))
-            self.assertEqual(e.keys.key.call_args_list,[unittest.mock.call(ord("L")),unittest.mock.call(ord("L"),True)])
+            self.assertEqual(e.keys.key.call_args_list,[unittest.mock.call(ord("L"),False),unittest.mock.call(ord("L"),True)])
             e.stop.wait.assert_called_once_with(.150);e.keys.mouse.assert_not_called()
     def test_stale_target_after_geometry_change(self):
         e=main.Engine(DEFAULT.copy(),queue.Queue());e.keys=Mock()
