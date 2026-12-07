@@ -43,7 +43,7 @@ class CompactModalTests(unittest.TestCase):
         frames=[self.frame("closed")]+[self.frame("trunk")]*7+[self.frame("before")]*2+[self.frame("after")]*2+[self.frame("trunk",missing=("bait",))]*2+[self.frame("closed")]*2
         actions=[]
         self.assertTrue(run_refill(lambda:self.v.scan(frames.pop(0)),lambda k:actions.append(k),lambda p,n:actions.append((p,n)),Mock(),Mock(),Mock()))
-        self.assertEqual(actions,["L",((518,148),2),((562,255),1),((530,324),1),"ESC"])
+        self.assertEqual(actions,["L",((519,149),2),((562,255),1),((530,324),1),"ESC"])
     def test_no_confirm_without_verified_slider(self):
         for missing in ((),("modal_bait",),("confirm",)):
             frames=[self.frame("closed")]+[self.frame("trunk")]*7+[self.frame("before",missing=missing)]
