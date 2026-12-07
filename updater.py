@@ -76,6 +76,27 @@ def install_package(zip_path,expected,version,versions,probe=True):
             subprocess.run([str(app/"FishingAuto.exe"),"--verify-install"],cwd=app,check=True,timeout=60,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         os.rename(app,dest)
     return dest/"FishingAuto.exe"
+def newer_installed_executable(current, executable, versions):
+    versions=Path(versions).resolve()
+    if Path(executable).resolve().is_relative_to(versions) or not versions.is_dir():
+        return None
+    candidates=[]
+    for directory in versions.iterdir():
+        version=directory.name[1:]
+        try:
+            if directory.name!=release_tag(version) or version_key(version)<=version_key(current):
+                continue
+            if directory.resolve().parent!=versions:
+                continue
+            if (directory/"VERSION.txt").read_text(encoding="ascii").strip()!=version:
+                continue
+            binary=directory/"FishingAuto.exe"
+            if binary.resolve().parent==directory.resolve() and binary.is_file() and (directory/"_internal"/"assets"/"SHA256SUMS.json").is_file():
+                candidates.append((version_key(version),binary))
+        except (OSError,ValueError):
+            continue
+    return max(candidates,key=lambda entry:entry[0])[1] if candidates else None
+
 def install_release(release,current,versions):
     tag=release["tag_name"];version=tag[1:]
     if release_tag(version)!=tag or version_key(version)<=version_key(current):raise ValueError("Not a newer supported release")

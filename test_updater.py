@@ -1,6 +1,6 @@
 import tempfile,unittest,zipfile,hashlib
 from pathlib import Path
-from updater import manifest_digest,install_package,hash_file
+from updater import manifest_digest,install_package,hash_file,newer_installed_executable
 class UpdateTests(unittest.TestCase):
     def fixture(self,p,version="1.14",unsafe=None):
         prefix="FishingAuto_V"+version+"/"
@@ -37,3 +37,14 @@ class UpdateTests(unittest.TestCase):
                     self.fixture(p,unsafe=unsafe)
                     with self.assertRaises(ValueError):install_package(p,hash_file(p),"1.14",t/"versions",probe=False)
             self.assertFalse((t/"versions"/"v1.14").exists())
+    def test_original_shortcut_uses_latest_complete_install(self):
+        with tempfile.TemporaryDirectory() as t:
+            home=Path(t);versions=home/"versions";archive=home/"update.zip"
+            for version in ("1.14","1.15"):
+                self.fixture(archive,version)
+                latest=install_package(archive,hash_file(archive),version,versions,probe=False)
+            (versions/"v1.16").mkdir()
+            original=home/"FishingAuto.exe"
+            self.assertEqual(newer_installed_executable("1.13",original,versions),latest)
+            self.assertIsNone(newer_installed_executable("1.15",original,versions))
+            self.assertIsNone(newer_installed_executable("1.14",versions/"v1.14"/"FishingAuto.exe",versions))

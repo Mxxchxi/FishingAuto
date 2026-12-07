@@ -301,7 +301,7 @@ def install(App, root_path):
         self.appearance=AppearanceManager(self,self.theme_page)
         self.update_engine_status(None)
         import sys
-        if getattr(sys,'frozen',False):self.root.after(2000,lambda:self.updater.check(quiet=True))
+        if getattr(sys,'frozen',False):self.root.after(2000,lambda:self.updater.check())
     def apply_graph_display(self,persist=True):
         if self.display_graph.get() or self.display_statistics.get():
             if self.graph_overlay is None:

@@ -1,5 +1,5 @@
 """Licensed Windows GUI executable entry. Verification cannot launch the engine."""
-import ctypes,os,sys,traceback,shutil
+import ctypes,os,sys,traceback,shutil,subprocess
 from pathlib import Path
 def run():
     from app_storage import data_dir,migrate_config
@@ -36,6 +36,11 @@ def run():
             key=home/"key.txt";legacy=directory/"key.txt"
             if not key.exists() and legacy.is_file():shutil.copyfile(legacy,key)
             os.environ["FISHINGAUTO_KEY_FILE"]=str(key)
+        from updater import newer_installed_executable
+        newer=newer_installed_executable(VERSION,sys.executable,home/"versions")
+        if newer:
+            subprocess.Popen([str(newer),"--wait-parent",str(os.getpid())],cwd=newer.parent)
+            return 0
         from main import App
         from license_client import launch
         launch(App)

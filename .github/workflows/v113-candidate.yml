@@ -1,4 +1,4 @@
-name: V1.13 Candidate QA
+name: Desktop Candidate QA
 on:
   push:
     branches: [v1.13-development]
@@ -19,9 +19,9 @@ jobs:
       - run: python build_v13.py
       - uses: actions/upload-artifact@v4
         with:
-          name: FishingAuto-V1.13-development-candidate
+          name: FishingAuto-development-candidate
           path: |
-            dist/FishingAuto_V1.13_candidate.zip
-            dist/CANDIDATE_SHA256.txt
+            dist/FishingAuto_V*.zip
+            dist/SHA256SUMS.txt
             dist/guide-proof/
           if-no-files-found: error

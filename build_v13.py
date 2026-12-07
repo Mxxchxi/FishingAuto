@@ -38,13 +38,13 @@ with tempfile.TemporaryDirectory() as t:
         for filename in (f"UserGuide_{lang}.pdf",f"QuickStart_{lang}.png"):
             assert (package/"docs"/filename).stat().st_size>1000
     (package/"README.txt").write_text("V"+VERSION+" DEVELOPMENT CANDIDATE - not approved for customer release. Extract entire ZIP. Double click FishingAuto.exe. License required. Data in %LOCALAPPDATA%\\FishingAuto.\n",encoding="utf-8")
-    shutil.copyfile(ROOT/"CHANGELOG_V1.13.md",package/"CHANGELOG.txt")
-    target=out/f"FishingAuto_V{VERSION}_candidate.zip"
+    shutil.copyfile(ROOT/f"CHANGELOG_V{VERSION}.md",package/"CHANGELOG.txt")
+    target=out/f"FishingAuto_V{VERSION}.zip"
     with zipfile.ZipFile(target,"w",zipfile.ZIP_DEFLATED) as z:
         for f in package.rglob("*"):
             if f.is_file():z.write(f,Path("FishingAuto_V"+VERSION)/f.relative_to(package))
     with zipfile.ZipFile(target) as z:assert z.testzip() is None
-    (out/"CANDIDATE_SHA256.txt").write_text(hashlib.sha256(target.read_bytes()).hexdigest()+"  "+target.name+"\n",encoding="ascii")
+    (out/"SHA256SUMS.txt").write_text(hashlib.sha256(target.read_bytes()).hexdigest()+"  "+target.name+"\n",encoding="ascii")
     print("EXE_BYTES",exe_bytes,"ZIP_BYTES",target.stat().st_size)
     print("CANDIDATE_SHA256",hashlib.sha256(target.read_bytes()).hexdigest())
     # Retain guide proof as a separate CI artifact for visual review.
