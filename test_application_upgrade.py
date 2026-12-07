@@ -35,6 +35,7 @@ class ApplicationUpgradeTests(unittest.TestCase):
             self.assertEqual(len(store.snapshot()[1]),20)
             self.assertNotIn("A"*48,path.read_text(encoding="utf-8"))
             self.assertIn("[REDACTED KEY]",path.read_text(encoding="utf-8"))
+            self.assertNotIn("secretvalue",sanitize("password=secretvalue"))
             store.handler.maxBytes=100;store.add("unique message for rotation "*10,"System");self.assertTrue(path.with_name("diagnostic.log.1").exists())
             store.clear();self.assertFalse(store.snapshot()[1]);store.close()
     def test_central_log_ui(self):

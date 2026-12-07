@@ -37,7 +37,9 @@ class LogViewer(ttk.Frame):
         self.filtered=[r for r in rows if (l=="All" or r[1]==l) and (s=="All" or r[2]==s) and q in format_record(r).casefold()]
         self.count.set(f"{len(self.filtered)} / {len(rows)} records | WARNING {w} | ERROR {e}")
         y=self.text.yview()[0];self.text.configure(state="normal");self.text.delete("1.0","end")
-        for r in self.filtered:self.text.insert("end",format_record(r)+"\n",r[1])
+        for r in self.filtered:
+            tr=getattr(self,"translate",str)
+            self.text.insert("end",format_record((r[0],r[1],r[2],tr(r[3])))+"\n",r[1])
         self.text.configure(state="disabled")
         if self.follow.get():self.text.see("end")
         else:self.text.yview_moveto(y)

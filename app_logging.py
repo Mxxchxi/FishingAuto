@@ -8,7 +8,7 @@ SOURCES=("System","Application","Configuration","Fishing","Detection","Refill","
 def sanitize(message):
     s=str(message)
     s=re.sub(r"(?i)FA-[A-F0-9]{48}","[REDACTED KEY]",s)
-    s=re.sub(r"(?i)(authorization\\s*[:=]\\s*(?:bearer\\s+)?|(?:token|password|secret|api[_-]?key)\\s*[:=]\\s*)[^\\s,;]+",r"\1[REDACTED]",s)
+    s=re.sub(r"(?i)(authorization\s*[:=]\s*(?:bearer\s+)?|(?:token|password|secret|api[_-]?key)\s*[:=]\s*)[^\s,;]+",r"\1[REDACTED]",s)
     return s[:12000]
 def classify(message):
     u=message.upper()

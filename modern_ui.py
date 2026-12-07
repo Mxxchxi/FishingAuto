@@ -13,7 +13,8 @@ def engine_state(starting,alive,stopping,has_sample,status):
         detail="Engine active - waiting for game"
     return "WAITING",detail
 
-def install_toggle_style(root,style,existing=None):
+def install_toggle_style(root,style,existing=None,palette=None):
+    def mapped(c):return (palette or {}).get(c,c)
     # Keep the native Checkbutton command, variable, focus and keyboard behavior.
     # Only replace its indicator element with a rounded switch and ON/OFF text.
     images={}
@@ -24,12 +25,12 @@ def install_toggle_style(root,style,existing=None):
         def u(n):return round(n*scale*2)
         track="#292d3c" if disabled else "#7954ce" if on else "#41465a"
         knob="#62687c" if disabled else "#ffffff" if on else "#a6acc6"
-        d.rounded_rectangle((u(32),u(2),u(75),u(22)),radius=u(10),fill=track)
+        d.rounded_rectangle((u(32),u(2),u(75),u(22)),radius=u(10),fill=mapped(track))
         cx=65 if on else 42
-        d.ellipse((u(cx-8),u(4),u(cx+8),u(20)),fill=knob)
+        d.ellipse((u(cx-8),u(4),u(cx+8),u(20)),fill=mapped(knob))
         try:font=ImageFont.truetype("segoeui.ttf",u(9))
         except OSError:font=ImageFont.load_default()
-        d.text((u(1),u(6)),"ON" if on else "OFF",font=font,fill="#72788e" if disabled else "#c4b5fd" if on else "#a6acc6")
+        d.text((u(1),u(6)),"ON" if on else "OFF",font=font,fill=mapped("#72788e" if disabled else "#c4b5fd" if on else "#a6acc6"))
         images[key]=ImageTk.PhotoImage(im.resize((w,h),Image.Resampling.LANCZOS),master=root)
     if existing is not None:
         for key,photo in images.items():

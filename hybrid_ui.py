@@ -20,6 +20,7 @@ from responsive_ui import ScrollSurface, grid_flow, columns_for
 from app_storage import config_path, read_config, data_dir
 from app_logging import LogStore
 from log_viewer import LogViewer
+from appearance import AppearanceManager
 BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
 def install(App, root_path):
     original_poll=App.poll
@@ -42,7 +43,7 @@ def install(App, root_path):
             if self.test_overlay_window is not None:
                 self.test_overlay_window.destroy();self.test_overlay_window=None
             self.test_until=0.0
-            self.test_button.configure(text="Test Overlay")
+            self.test_button.configure(text=self.tr("Test Overlay"))
             self.preview.set_frame(None)
             self.vars['dry_run'].set(False)
             self.cfg['dry_run']=False
@@ -61,7 +62,7 @@ def install(App, root_path):
         try:
             cfg=validate({k:v.get() for k,v in self.vars.items()})
             if self.test_overlay_window is not None:
-                self.test_overlay_window.destroy();self.test_overlay_window=None;self.test_until=0;self.test_button.configure(text="Test Overlay")
+                self.test_overlay_window.destroy();self.test_overlay_window=None;self.test_until=0;self.test_button.configure(text=self.tr("Test Overlay"))
             self.refill_testing=True
             self.engine=Engine(cfg,self.q);self.engine.refill_trunk_only=trunk_only;self.worker=threading.Thread(target=self.engine.run_refill_test,daemon=True)
             self.worker.start()
@@ -289,12 +290,13 @@ def install(App, root_path):
             compact=ratio<.95
             style.configure("TNotebook.Tab",padding=(7,4) if compact else (12,6),width=8 if compact else 10)
             style.configure("TButton",padding=4 if compact else 6)
-            install_toggle_style(self.root,style,existing=self.toggle_images)
+            install_toggle_style(self.root,style,existing=self.toggle_images,palette=getattr(self,"appearance",None).mapping() if hasattr(self,"appearance") else None)
             header_reflow()
             for surface in (self.dash_scroll,self.overlay_scroll,self.refill_panel.surface):
                 surface.last_width=None;surface.queue()
             self.pro_settings.reflow()
         self.display_layout.finish(adaptive_style)
+        self.appearance=AppearanceManager(self,tuning)
         self.update_engine_status(None)
     def apply_graph_display(self,persist=True):
         if self.display_graph.get() or self.display_statistics.get():
@@ -318,23 +320,23 @@ def install(App, root_path):
         if self.worker and self.worker.is_alive():
             self.write("TEST OVERLAY: Stop engine first");return
         if self.test_overlay_window is not None:
-            self.test_overlay_window.destroy();self.test_overlay_window=None;self.test_until=0;self.test_button.configure(text="Test Overlay");return
+            self.test_overlay_window.destroy();self.test_overlay_window=None;self.test_until=0;self.test_button.configure(text=self.tr("Test Overlay"));return
         self.test_overlay_window=UnifiedGameOverlay(self.root,None)
         self.test_until=time.monotonic()+5
-        self.test_button.configure(text="Stop Test")
+        self.test_button.configure(text=self.tr("Stop Test"))
         self.write("TEST OVERLAY: sample only, no engine input")
         try:
             self.test_overlay_window.draw(dict(left=self.root.winfo_rootx(),top=self.root.winfo_rooty(),width=self.root.winfo_width(),height=self.root.winfo_height()),dict(state="mini",fish=480,bar=(430,530)),5,"TEST",{k:self.vars[k].get() for k in ("show_overlay","overlay_tube","overlay_bar","overlay_fish","overlay_deadband","overlay_status")})
         except Exception as exc:
             self.test_overlay_window.destroy();self.test_overlay_window=None
-            self.test_button.configure(text="Test Overlay")
+            self.test_button.configure(text=self.tr("Test Overlay"))
             self.write("TEST OVERLAY ERROR: "+str(exc))
     def render(self):
         from main import U
         now=time.monotonic()
         if self.test_overlay_window is not None and now>=self.test_until:
             self.test_overlay_window.destroy();self.test_overlay_window=None
-            self.test_button.configure(text="Test Overlay")
+            self.test_button.configure(text=self.tr("Test Overlay"))
             self.write("TEST OVERLAY: ended")
         sample,reason=live_sample(self.engine,self.worker,U.GetForegroundWindow,now)
         if sample is None:self.preview.set_frame(None)
@@ -369,14 +371,14 @@ def install(App, root_path):
         if alive and (self.refill_testing or str(self.status.get()).startswith('REFILLING BAIT')) and not stopping:
             state='RUNNING';detail=self.status.get()
         self.engine_state.set(state);self.engine_detail.set(detail)
-        color=STATE_COLORS[state];self.state_label.configure(foreground=color)
+        color=self.ui_color(STATE_COLORS[state]);self.state_label.configure(foreground=color)
         self.status_dot.delete("all")
         if state=="RUNNING":
             import math
             radius=14+2*math.sin(time.monotonic()*4)
             self.status_dot.create_oval(20-radius,20-radius,20+radius,20+radius,outline="#27533d",width=3)
         self.status_dot.create_oval(12,12,28,28,fill=color,outline="")
-        self.start_button.configure(text="STOP / F10" if alive else "START / F10",style="Stop.TButton" if alive else "Accent.TButton",state="disabled" if getattr(self,"starting",False) or (not alive and (self.pro_settings.invalid or not self.license_allowed)) else "normal")
+        self.start_button.configure(text=self.tr("STOP / F10" if alive else "START / F10"),style="Stop.TButton" if alive else "Accent.TButton",state="disabled" if getattr(self,"starting",False) or (not alive and (self.pro_settings.invalid or not self.license_allowed)) else "normal")
         self.pro_settings.set_locked(alive or getattr(self,"starting",False))
         self.refill_panel.update_buttons(alive,self.refill_testing,self.license_allowed,self.starting)
         self.global_save.state(["disabled"] if alive or getattr(self,"starting",False) or self.pro_settings.invalid else ["!disabled"])
@@ -402,6 +404,8 @@ def install(App, root_path):
         original_close(self)
     def write(self,message,source=None,level=None):
         self.log_store.add(message,source,level)
+    App.tr=lambda self,s:self.appearance.tr(s) if hasattr(self,'appearance') else str(s)
+    App.ui_color=lambda self,c:self.appearance.color(c) if hasattr(self,'appearance') else c
     App.write=write
     App.close=close
     App.start_refill_test=start_refill_test

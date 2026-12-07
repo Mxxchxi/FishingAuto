@@ -209,8 +209,8 @@ class ProSettings(ttk.Frame):
         lo,hi=RANGES[key]
         try:ratio=(parse_field(key,self.app.vars[key].get())-lo)/(hi-lo)
         except (ValueError,TypeError,OverflowError):ratio=0
-        bar.create_rectangle(0,h/2-2,w,h/2+2,fill="#41465a",outline="")
-        if ratio>0:bar.create_rectangle(0,h/2-2,w*ratio,h/2+2,fill=META[key][4] if key.endswith("threshold") else ACC,outline="")
+        bar.create_rectangle(0,h/2-2,w,h/2+2,fill=self.app.ui_color("#41465a"),outline="")
+        if ratio>0:bar.create_rectangle(0,h/2-2,w*ratio,h/2+2,fill=self.app.ui_color(META[key][4] if key.endswith("threshold") else ACC),outline="")
     def draw_reference(self):
         c=self.reference;c.delete("all");w=c.winfo_width();h=c.winfo_height()
         if w<20 or h<20:return
@@ -222,7 +222,7 @@ class ProSettings(ttk.Frame):
             color=META[key][4];v=self.app.vars[key].get()
             c.create_line(right,h*yy,58,h*yy,fill=color)
             c.create_text(64,h*yy,text=label,anchor="w",fill=color,font=("Segoe UI",8,"bold"))
-            c.create_text(w-7,h*yy,text=v[:12],anchor="e",fill=FG,font=("Segoe UI",9))
+            c.create_text(w-7,h*yy,text=v[:12],anchor="e",fill=self.app.ui_color(FG),font=("Segoe UI",9))
     def set_locked(self,locked):
         if self.locked!=bool(locked):
             self.locked=bool(locked);self.refresh()
@@ -241,13 +241,13 @@ class ProSettings(ttk.Frame):
             for key,entry in self.entries.items():
                 entry.configure(style="ProInvalid.TEntry" if key in self.invalid else "ProChanged.TEntry" if key in self.changed else "Pro.TEntry")
                 entry.state(["disabled"] if self.locked else ["!disabled"])
-                bg="#292c43" if key==self.selected else ROW
+                bg=self.app.ui_color("#292c43" if key==self.selected else ROW)
                 self.rows[key].configure(bg=bg);self.labels[key].configure(bg=bg)
                 if key in self.bars:self.bars[key].configure(bg=bg);self.draw_bar(key)
             key=self.selected;name,desc,unit,step,color=META[key];raw=self.app.vars[key].get()
-            self.name.set(name);self.name_label.configure(foreground=color)
+            self.name.set(name);self.name_label.configure(foreground=self.app.ui_color(color))
             self.current.set((display_value(key,raw)[:24])+(" "+unit if unit else ""))
-            self.value_label.configure(foreground="#fda4af" if key in self.invalid else FG)
+            self.value_label.configure(foreground=self.app.ui_color("#fda4af" if key in self.invalid else FG))
             self.desc.set(self.invalid.get(key,desc))
             self.default_text.set("Default: "+display_value(key,DEFAULT[key]))
             self.range_text.set("Range: "+(" – ".join(map(str,RANGES[key])) if key in RANGES else "Text"))
@@ -262,7 +262,7 @@ class ProSettings(ttk.Frame):
             self.discard_button.state(["disabled"] if self.locked or not self.changed else ["!disabled"])
             self.save_button.state(["disabled"] if self.locked or self.invalid or not self.changed else ["!disabled"])
             self.summary.set("Locked / stop engine" if self.locked else f"{len(self.invalid)} invalid" if self.invalid else f"{len(self.changed)} unsaved" if self.changed else "All settings saved")
-            self.summary_label.configure(foreground=MUTED if self.locked else "#fda4af" if self.invalid else "#facc15" if self.changed else "#86efac")
+            self.summary_label.configure(foreground=self.app.ui_color(MUTED if self.locked else "#fda4af" if self.invalid else "#facc15" if self.changed else "#86efac"))
             self.draw_reference()
             alive=bool(self.app.worker and self.app.worker.is_alive())
             if not alive and not getattr(self.app,"starting",False):self.app.start_button.state(["disabled"] if self.invalid or not self.app.license_allowed else ["!disabled"])
