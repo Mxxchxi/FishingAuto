@@ -45,6 +45,6 @@ class UpdateTests(unittest.TestCase):
                 latest=install_package(archive,hash_file(archive),version,versions,probe=False)
             (versions/"v1.16").mkdir()
             original=home/"FishingAuto.exe"
-            self.assertEqual(newer_installed_executable("1.13",original,versions),latest)
+            self.assertEqual(newer_installed_executable("1.13",original,versions),latest.resolve())
             self.assertIsNone(newer_installed_executable("1.15",original,versions))
             self.assertIsNone(newer_installed_executable("1.14",versions/"v1.14"/"FishingAuto.exe",versions))
