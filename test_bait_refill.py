@@ -57,10 +57,10 @@ class RefillTests(unittest.TestCase):
         from main import App
         a=App()
         try:
-            a.tabs.select(a.tuning_page);a.root.update()
+            a.tabs.select(a.refill_page);a.root.update()
             p=a.pro_settings;a.vars["auto_refill_bait"].set(True)
             self.assertIn("auto_refill_bait",p.changed)
             a.vars["refill_rounds"].set("0");self.assertIn("refill_rounds",p.invalid)
             p.discard();self.assertFalse(a.vars["auto_refill_bait"].get());self.assertNotIn("refill_rounds",p.invalid)
-            p.set_locked(True);self.assertTrue(p.refill_switch.instate(["disabled"]))
+            p.set_locked(True);self.assertTrue(a.refill_panel.switch.instate(["disabled"]))
         finally:a.root.destroy()

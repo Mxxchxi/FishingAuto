@@ -54,8 +54,10 @@ class Engine:
     def __init__(self,cfg,events):
         self.cfg=cfg;self.events=events;self.latest=None;self.overlay_live=False;self.stop=threading.Event();self.keys=Keys(U,cfg['minigame_control']);self.success=0;self.fail=0;self.unknown=0;self.started=time.monotonic()
     def post(self,k,v):self.events.put((k,v))
-    def refill_bait(self,cap,h,rect,vision):
+    def refill_event(self,kind,**fields):self.post('refill_event',dict(kind=kind,**fields))
+    def refill_bait(self,cap,h,rect,vision,test=False):
         self.keys.release();self.latest=None
+        self.refill_event('begin',test=test)
         def guard():
             if self.stop.is_set():raise RefillCancelled()
             if U.GetForegroundWindow()!=h or not U.IsWindow(h) or U.IsIconic(h) or region(h)!=rect:
@@ -84,7 +86,47 @@ class Engine:
                 if i+1<count:wait(.08)
         def log(message):
             self.post("log","Refill: "+message);self.post("status","REFILLING BAIT | "+message)
-        return run_refill(scan,key,click,guard,wait,log)
+            self.refill_event("phase",message=message)
+        try:
+            ok=run_refill(scan,key,click,guard,wait,log)
+            self.refill_event("end",test=test,result="PASS" if ok else "CANCELLED",message="UI sequence complete; quantity not verified" if ok else "Stopped by user")
+            return ok
+        except Exception as exc:
+            self.refill_event("end",test=test,result="FAIL",message=str(exc));raise
+    def run_refill_test(self):
+        """Use the same worker and stop event as the fishing engine, without casting."""
+        entered=False
+        try:
+            self.refill_event("begin",test=True)
+            for remaining in (3,2,1):
+                self.refill_event("countdown",seconds=remaining);self.post("status",f"REFILL TEST | Switch to game ({remaining}s)")
+                if self.stop.wait(1):raise RefillCancelled()
+            if self.stop.is_set():raise RefillCancelled()
+            h=U.GetForegroundWindow();title=window_title(h) if h else ""
+            if not h or not U.IsWindow(h) or U.IsIconic(h) or self.cfg["window"].lower() not in title.lower() or "FishingAuto" in title:raise RefillError("REFILL_TEST_GAME_NOT_FOCUSED")
+            rect=region(h)
+            if rect["width"]<640 or rect["height"]<360 or abs(rect["width"]/max(1,rect["height"])-16/9)>.09:raise RefillError("REFILL_TEST_UNSUPPORTED_CLIENT")
+            from desktop_capture import DesktopCapture
+            with DesktopCapture() as cap:
+                detector=Detector(self.cfg);vision=RefillVision()
+                for i in range(2):
+                    if self.stop.is_set():raise RefillCancelled()
+                    if U.GetForegroundWindow()!=h or region(h)!=rect:raise RefillError("REFILL_TEST_FOCUS_CHANGED")
+                    frame=cv2.cvtColor(validate_frame(cap.grab(rect),4,"REFILL_TEST_FRAME"),cv2.COLOR_BGRA2BGR)
+                    if detector.detect(frame)["state"]!="idle" or vision.scan(frame).get("inventory") is not None:raise RefillError("REFILL_TEST_NOT_IDLE: close inventory and finish fishing first")
+                    if self.stop.wait(.12):raise RefillCancelled()
+                entered=True;self.refill_bait(cap,h,rect,vision,test=True)
+        except RefillCancelled:
+            if not entered:self.refill_event("end",test=True,result="CANCELLED",message="Stopped by user")
+        except Exception as exc:
+            if not entered:self.refill_event("end",test=True,result="FAIL",message=str(exc))
+            self.post("error",str(exc));self.post("log",traceback.format_exc())
+        finally:
+            self.latest=None
+            try:self.keys.release()
+            except Exception as exc:self.post("log",str(exc))
+            self.post("done",None)
+
     def run(self):
         gate=BiteGate(self.cfg['bite_rearm']); desired_hold=False; active=False; awaiting=0; last_start=0; last_wait=0; last_preview=0; counted=False; prev=None; vel=0.; prev_state=''; h=None; sent_start=False; last_mini=0; round_started=0; timeout_reported=False; last_diag=0; last_focus=None; last_action=None; last_rect=None
         self.post('log',f"Mode: {'PREVIEW - no input' if self.cfg['dry_run'] else 'LIVE - input enabled'} | Auto Fishing={self.cfg['auto_fishing']} | Auto Minigame={self.cfg['auto_minigame']} | Control={self.cfg['minigame_control']}")
@@ -175,6 +217,10 @@ class Engine:
                     self.latest=(h,rect,r,action,time.monotonic())
                     # Count only recognized results; unrecognized results remain unknown.
                     if now-last_preview>.15:
+                        if refill.enabled:
+                            remaining=max(0,refill.rounds-refill.count) if refill.mode=='round' else max(0,int(refill.seconds-(now-refill.last)+.999))
+                            self.refill_event('schedule',next='After safe round' if refill.due or remaining==0 else f'{remaining} Rounds' if refill.mode=='round' else f'{remaining//60}m {remaining%60:02}s')
+                        else:self.refill_event('schedule',next='—')
                         self.post('status',f'{s.upper()} | {action} | '+('PREVIEW ONLY' if dry else 'LIVE'))
                         self.post('stats',(self.success,self.fail,self.unknown,int(now-self.started)))
                         if cfg['debug']:
@@ -298,6 +344,7 @@ class App:
                 if k=='status':self.status.set(v)
                 elif k=='stats':
                     s,f,u,t=v;self.stats.set(f'Success {s}  |  Failed {f}  |  Unknown {u}  |  {t}s')
+                elif k=='refill_event':self.refill_panel.event(v)
                 elif k=='log':self.write(v)
                 elif k=='error':self.write('ERROR: '+v);self.status.set('ERROR: '+v)
                 elif k=='preview':

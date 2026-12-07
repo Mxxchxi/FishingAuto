@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 from collections import deque
-import json, queue, time, os, pathlib
+import json, queue, time, os, pathlib, threading
 from graph_overlay import GraphOverlay
 from unified_overlay import UnifiedGameOverlay
 from independent_overlay import live_sample, render_game
@@ -13,6 +13,8 @@ from session_metrics import format_metrics
 from overlay_preview import OverlayPreview
 from modern_ui import install_toggle_style, engine_state, STATE_COLORS
 from pro_settings import ProSettings
+from refill_panel import RefillPanel
+from settings import validate
 from adaptive_display import AdaptiveDisplay
 from responsive_ui import ScrollSurface, grid_flow, columns_for
 BG="#10131f"; PANEL="#202438"; FG="#e8e9f4"; MUTED="#a6acc6"; ACC="#a78bfa"
@@ -49,6 +51,22 @@ def install(App, root_path):
             messagebox.showerror("Start failed",str(exc),parent=self.root)
         finally:self.starting=False
         self.update_engine_status(None)
+    def start_refill_test(self):
+        if self.starting or (self.worker and self.worker.is_alive()) or not self.license_allowed:return
+        if self.pro_settings.invalid:self.pro_settings.reveal_invalid();return
+        from main import Engine
+        try:
+            cfg=validate({k:v.get() for k,v in self.vars.items()})
+            if self.test_overlay_window is not None:
+                self.test_overlay_window.destroy();self.test_overlay_window=None;self.test_until=0;self.test_button.configure(text="Test Overlay")
+            self.refill_testing=True
+            self.engine=Engine(cfg,self.q);self.worker=threading.Thread(target=self.engine.run_refill_test,daemon=True)
+            self.worker.start()
+            self.status.set("REFILL TEST | Switch to game")
+        except Exception as exc:
+            self.refill_testing=False;self.refill_panel.event(dict(kind="end",test=True,result="FAIL",message=str(exc)))
+            self.write("REFILL TEST ERROR: "+str(exc))
+        self.update_engine_status(None)
     def toggle(self):
         if self.worker and self.worker.is_alive():
             self.stop();return
@@ -63,7 +81,7 @@ def install(App, root_path):
     def init(self):
         self.root=tk.Tk(); self.root.title(f"FishingAuto V{VERSION} | FishFisfSnakeSnake Studio")
         self.display_layout=AdaptiveDisplay(self.root,"user",(1060,760),(640,460)); self.root.configure(bg=BG)
-        self.q=queue.Queue(); self.engine=None; self.worker=None; self.cfg=DEFAULT.copy()
+        self.q=queue.Queue(); self.engine=None; self.worker=None; self.cfg=DEFAULT.copy();self.refill_testing=False;self.starting=False
         try: self.cfg.update(json.loads((root_path/"config.json").read_text()))
         except (OSError,ValueError): pass
         self.graph_path=pathlib.Path(os.environ.get("LOCALAPPDATA",str(root_path)))/"FishingAuto"/"graph_settings.json"
@@ -139,7 +157,7 @@ def install(App, root_path):
         self.tabs=ttk.Notebook(outer); self.tabs.pack(fill="both",expand=True)
         def page(name):
             p=ttk.Frame(self.tabs,padding=5); self.tabs.add(p,text=name); return p
-        dash=page("Dashboard"); tuning=page("Settings"); vision=page("Overlay"); logs=page("Logs")
+        dash=page("Dashboard"); tuning=page("Settings"); self.refill_page=page("Refill"); vision=page("Overlay"); logs=page("Logs")
         self.dashboard_page=dash;self.overlay_page=vision
         self.dash_scroll=ScrollSurface(dash);self.dash_scroll.pack(fill="both",expand=True);dash=self.dash_scroll.body;self.dashboard_content=dash
         self.overlay_scroll=ScrollSurface(vision);self.overlay_scroll.pack(fill="both",expand=True);vision=self.overlay_scroll.body
@@ -182,6 +200,7 @@ def install(App, root_path):
         for k,label,var in [("display_graph","Display Graph",self.display_graph),("display_statistics","Display Statistics",self.display_statistics)]:
             cb=ttk.Checkbutton(quick,text=label,variable=var,command=self.apply_graph_display,style="Toggle.TCheckbutton");cb.pack(fill="x",pady=3);self.quick_switches[k]=cb
         ttk.Label(quick,text="Settings apply on next start. Overlay switches apply live.",style="Muted.TLabel",wraplength=210).pack(anchor="w",pady=8)
+        self.refill_panel=RefillPanel(self.refill_page,self);self.refill_panel.pack(fill='both',expand=True)
         self.pro_settings=ProSettings(tuning,self)
         self.pro_settings.pack(fill="both",expand=True)
         self.history=deque(maxlen=180); self.last_stamp=None
@@ -263,11 +282,11 @@ def install(App, root_path):
         self.dash_scroll.bind_children();self.overlay_scroll.bind_children()
         def adaptive_style(ratio):
             compact=ratio<.95
-            style.configure("TNotebook.Tab",padding=(7,4) if compact else (12,6),width=9 if compact else 12)
+            style.configure("TNotebook.Tab",padding=(7,4) if compact else (12,6),width=8 if compact else 10)
             style.configure("TButton",padding=4 if compact else 6)
             install_toggle_style(self.root,style,existing=self.toggle_images)
             header_reflow()
-            for surface in (self.dash_scroll,self.overlay_scroll):
+            for surface in (self.dash_scroll,self.overlay_scroll,self.refill_panel.surface):
                 surface.last_width=None;surface.queue()
             self.pro_settings.reflow()
         self.display_layout.finish(adaptive_style)
@@ -341,6 +360,9 @@ def install(App, root_path):
         alive=bool(self.worker and self.worker.is_alive())
         stopping=bool(alive and self.engine and self.engine.stop.is_set())
         state,detail=engine_state(getattr(self,"starting",False),alive,stopping,sample is not None,self.status.get())
+        if not alive:self.refill_testing=False
+        if alive and (self.refill_testing or str(self.status.get()).startswith('REFILLING BAIT')) and not stopping:
+            state='RUNNING';detail=self.status.get()
         self.engine_state.set(state);self.engine_detail.set(detail)
         color=STATE_COLORS[state];self.state_label.configure(foreground=color)
         self.status_dot.delete("all")
@@ -351,6 +373,7 @@ def install(App, root_path):
         self.status_dot.create_oval(12,12,28,28,fill=color,outline="")
         self.start_button.configure(text="STOP / F10" if alive else "START / F10",style="Stop.TButton" if alive else "Accent.TButton",state="disabled" if getattr(self,"starting",False) or (not alive and (self.pro_settings.invalid or not self.license_allowed)) else "normal")
         self.pro_settings.set_locked(alive or getattr(self,"starting",False))
+        self.refill_panel.update_buttons(alive,self.refill_testing,self.license_allowed,self.starting)
         self.global_save.state(["disabled"] if alive or getattr(self,"starting",False) or self.pro_settings.invalid else ["!disabled"])
         started=getattr(self.engine,"started",None)
         if alive and isinstance(started,(float,int)):
@@ -373,6 +396,7 @@ def install(App, root_path):
         self.display_layout.save()
         original_close(self)
     App.close=close
+    App.start_refill_test=start_refill_test
     App.save=save
     App.start_live=start
     App.toggle=toggle
