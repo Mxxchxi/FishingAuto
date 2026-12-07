@@ -48,7 +48,7 @@ class RefillFocusTests(unittest.TestCase):
         def wait(dt):tick[0]+=dt
         with self.assertRaisesRegex(RefillError,"right-side worm bait"):
             run_refill(scan,lambda k:actions.append(k),lambda p,n:actions.append((p,n)),lambda:None,wait,lambda _:None,clock=lambda:tick[0])
-        self.assertGreaterEqual(tick[0],10);self.assertLess(tick[0],10.2);self.assertEqual(actions,["L"])
+        self.assertGreaterEqual(tick[0],10.4);self.assertLess(tick[0],10.6);self.assertEqual(actions,["L"])
     def test_engine_debug_uses_last_frame_not_new_capture(self):
         e=main.Engine(DEFAULT.copy(),queue.Queue());e.keys=Mock()
         rect=dict(left=0,top=0,width=1360,height=768);cap=Mock();cap.grab.return_value=np.zeros((768,1360,4),np.uint8)

@@ -35,7 +35,7 @@ class RefillTests(unittest.TestCase):
     def test_sequence_and_cancel(self):
         inv={"inventory":(1,1),"storage":(2,2),"bait":(3,3)}
         modal={**inv,"take":(4,4),"modal_bait":(5,5),"max":(6,6),"confirm":(7,7)}
-        frames=[{},inv,inv,inv,inv,modal,modal,{**modal,"maxed":(8,8)},{**modal,"maxed":(8,8)},inv,inv,{},{}]
+        frames=[{}]+[inv]*7+[modal,modal,{**modal,"maxed":(8,8)},{**modal,"maxed":(8,8)},inv,inv,{},{}]
         actions=[]
         self.assertTrue(run_refill(lambda:frames.pop(0),lambda k:actions.append(k),lambda p,n:actions.append((p,n)),lambda:None,lambda _:None,lambda _:None))
         self.assertEqual(actions,["L",((3,3),2),((6,6),1),((7,7),1),"ESC"])
@@ -44,11 +44,11 @@ class RefillTests(unittest.TestCase):
         self.assertFalse(run_refill(lambda:{},key,click,cancel,lambda _:None,lambda _:None));key.assert_not_called();click.assert_not_called()
     def test_missing_bait_and_max_never_confirm(self):
         inv={"inventory":(1,1),"storage":(2,2)}
-        for frames in ([{},inv],[{},inv,inv,{**inv,"bait":(3,3)},{**inv,"bait":(3,3)},{**inv,"take":(4,4),"modal_bait":(5,5),"confirm":(7,7)}]):
+        for frames in ([{},inv],[{}]+[inv]*5+[{**inv,"bait":(3,3)},{**inv,"bait":(3,3)},{**inv,"take":(4,4),"modal_bait":(5,5),"confirm":(7,7)}]):
             tick=[0];actions=[]
             def scan():return frames.pop(0) if len(frames)>1 else frames[0]
             def wait(n):tick[0]+=n
-            with self.assertRaises(RefillError):run_refill(scan,lambda k:actions.append(k),lambda p,n:actions.append((p,n)),lambda:None,wait,lambda _:None,clock=lambda:tick[0],timeout=.5)
+            with self.assertRaises(RefillError):run_refill(scan,lambda k:actions.append(k),lambda p,n:actions.append((p,n)),lambda:None,wait,lambda _:None,clock=lambda:tick[0],timeout=.8)
             self.assertNotIn(((7,7),1),actions);self.assertNotIn("ESC",actions)
     def test_physical_mapping(self):
         self.assertEqual(physical_point(dict(left=-1360,top=20,width=1360,height=768),(480,270)),(-680,404))

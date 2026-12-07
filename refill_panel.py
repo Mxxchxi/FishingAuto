@@ -27,7 +27,7 @@ class RefillPanel(ttk.Frame):
         ttk.Label(left,text="REFILL SETTINGS",style="Muted.TLabel",font=("Segoe UI",10,"bold")).pack(anchor="w")
         self.switch=ttk.Checkbutton(left,text="Auto Refill Bait",variable=app.vars["auto_refill_bait"],style="Toggle.TCheckbutton");self.switch.pack(fill="x",pady=4)
         self.controls={}
-        for key,label in (("refill_mode","Mode"),("refill_rounds","Every N Rounds"),("refill_minutes","Every N Minutes"),("refill_input_method","L Input Method"),("refill_hold_ms","L Hold (ms)"),("refill_focus_delay_ms","Focus Delay (ms)")):
+        for key,label in (("refill_mode","Mode"),("refill_rounds","Every N Rounds"),("refill_minutes","Every N Minutes"),("refill_input_method","L Input Method"),("refill_hold_ms","L Hold (10–1000 ms)"),("refill_focus_delay_ms","Focus Delay (ms)")):
             row=ttk.Frame(left,style="Card.TFrame");row.pack(fill="x",pady=2)
             ttk.Label(row,text=label,style="Card.TLabel").pack(side="left")
             choices={"refill_mode":("round","time"),"refill_input_method":REFILL_METHODS}
@@ -45,7 +45,7 @@ class RefillPanel(ttk.Frame):
             ttk.Label(row,textvariable=var,style="Muted.TLabel",width=7).pack(side="right")
         self.test_button=ttk.Button(right,text="Test Refill",style="Accent.TButton",command=app.start_refill_test);self.test_button.pack(fill="x",pady=(5,2))
         self.test_l_button=ttk.Button(right,text="Test L",command=lambda:app.start_refill_test(trunk_only=True));self.test_l_button.pack(fill="x",pady=2)
-        ttk.Label(right,text="Test L: เปิดท้ายรถครั้งเดียวและหยุด ไม่เติมเหยื่อ",style="Muted.TLabel",wraplength=240).pack(anchor="w")
+        ttk.Label(right,text="Test L: กด L ครั้งเดียว ตรวจสถานะท้ายรถต่อเนื่อง แล้วหยุด ไม่เติมเหยื่อ",style="Muted.TLabel",wraplength=240).pack(anchor="w")
         self.stop_button=ttk.Button(right,text="Stop Test / F10",style="Stop.TButton",command=app.stop);self.stop_button.pack(fill="x")
         ttk.Label(right,textvariable=self.test_text,style="Muted.TLabel",wraplength=250).pack(anchor="w",pady=4)
         ttk.Label(right,text="ทดสอบจริง 1 ครั้ง: โปรแกรมสลับเข้าเกมเอง ให้ปิด Inventory ก่อนทดสอบ",style="Muted.TLabel",wraplength=240).pack(anchor="w")

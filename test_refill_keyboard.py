@@ -9,7 +9,7 @@ import main
 class KeyboardLabTests(unittest.TestCase):
     def test_config_migration_and_validation(self):
         c=validate({"refill_rounds":25,"auto_refill_bait":True})
-        self.assertEqual((c["refill_input_method"],c["refill_hold_ms"],c["refill_focus_delay_ms"]),("PyAutoGUI",150,1000))
+        self.assertEqual((c["refill_input_method"],c["refill_hold_ms"],c["refill_focus_delay_ms"]),("Scan Code",30,1000))
         self.assertEqual(c["refill_rounds"],25);self.assertTrue(c["auto_refill_bait"])
         for bad in ({"refill_input_method":"invalid"},{"refill_hold_ms":0},{"refill_focus_delay_ms":4000}):
             with self.assertRaises(ValueError):validate(bad)
@@ -45,7 +45,7 @@ class KeyboardLabTests(unittest.TestCase):
             with self.assertRaisesRegex(RefillError,"RELEASE_FAILED"):RefillKeyboard("PyAutoGUI",keys,Mock()).tap(150,stop,Mock(),Mock())
         keys.key.assert_called_once_with(76,True)
     def test_test_l_stops_after_trunk(self):
-        frames=[{},{"inventory":(1,1),"storage":(2,2)},{"inventory":(1,1),"storage":(2,2)}]
+        frames=[{}]+[{"inventory":(1,1),"storage":(2,2)}]*10
         key=Mock();click=Mock()
         self.assertTrue(run_refill(lambda:frames.pop(0),key,click,Mock(),Mock(),Mock(),trunk_only=True))
         key.assert_called_once_with("L");click.assert_not_called()
@@ -53,7 +53,7 @@ class KeyboardLabTests(unittest.TestCase):
         a=App()
         try:
             p=a.refill_panel
-            self.assertEqual(a.vars["refill_input_method"].get(),"PyAutoGUI")
+            self.assertEqual(a.vars["refill_input_method"].get(),"Scan Code")
             p.event(dict(kind="begin",test=True,trunk_only=True))
             p.event(dict(kind="end",test=True,trunk_only=True,result="PASS",message="Trunk verified"))
             self.assertEqual(p.total,0);self.assertEqual([v.get() for v in p.sequence],["PASS","PASS"]+["SKIP"]*5)

@@ -84,7 +84,7 @@ def region(h):
         if not U.ClientToScreen(h,C.byref(p)) or not U.ClientToScreen(h,C.byref(q)):raise RuntimeError('Cannot get game client area')
         return dict(left=p.x,top=p.y,width=q.x-p.x,height=q.y-p.y)
 
-REFILL_L_HOLD=.150
+REFILL_L_HOLD=.030
 REFILL_FOCUS_SETTLE=1.0
 REFILL_RECOVERY_WAIT=2.0
 
@@ -126,7 +126,7 @@ class Engine:
         trunk_only=bool(test and self.refill_trunk_only)
         self.refill_event('begin',test=test,trunk_only=trunk_only)
         last_frame=None;last_scores={};last_report=-float('inf');last_rect=dict(rect)
-        generation=0;seen_generation=-1
+        generation=0;seen_generation=-1;l_attempts=0
         def diagnostic(message):
             self.refill_event("diagnostic",message=message);self.post("log","Refill: "+message)
         def guard(observe=True):
@@ -158,9 +158,12 @@ class Engine:
                 self.refill_event("diagnostic",message=score_summary(last_scores));last_report=now
             return hits
         def key(name):
+            nonlocal l_attempts
             input_guard()
             try:
                 if name=="L":
+                    if l_attempts:raise RefillError("REFILL_DUPLICATE_L_BLOCKED; no second key-down")
+                    l_attempts+=1
                     keyboard=RefillKeyboard(self.cfg["refill_input_method"],self.keys,U)
                     keyboard.tap(self.cfg["refill_hold_ms"],self.stop,input_guard,diagnostic)
                 else:
@@ -201,6 +204,8 @@ class Engine:
                     self.refill_event("diagnostic",message=score_summary(last_scores));self.refill_event("diagnostic",message=message);self.post("log",message)
                 except Exception as debug_exc:self.post("log","Refill debug write failed: "+str(debug_exc))
             self.refill_event("end",test=test,trunk_only=trunk_only,result="FAIL",message=str(exc));raise
+        finally:
+            diagnostic(f"INPUT L SUMMARY: attempts={l_attempts}; automatic retry=0 (application only)")
     def run_refill_test(self):
         """Use the same worker and stop event as the fishing engine, without casting."""
         entered=False

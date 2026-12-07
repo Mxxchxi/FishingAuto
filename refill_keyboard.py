@@ -1,6 +1,7 @@
 """Refill L-key adapters using ordinary Windows input APIs. No automatic fallback."""
 import ctypes as C
 import importlib
+import time
 from controls import INPUT, KEYBDINPUT
 from settings import REFILL_METHODS
 from bait_refill import RefillError, RefillCancelled
@@ -30,11 +31,15 @@ class RefillKeyboard:
     def tap(self,hold_ms,stop,guard,log):
         guard()
         log(f"INPUT L: {self.method}; hold={hold_ms}ms")
+        down_at=None
         try:
             self.event(False)
-            log(f"INPUT L DOWN: {self.method} returned without error; game receipt not verified")
+            down_at=time.perf_counter()
+            # No log/GUI callbacks between down and up; requested hold is not
+            # a guarantee of Windows scheduling or game event timing.
             if stop.wait(hold_ms/1000):raise RefillCancelled()
         finally:
+            elapsed=(time.perf_counter()-down_at)*1000 if down_at is not None else None
             # Always attempt release even if the down call raised after dispatch.
             # Preserve library failsafes; emergency release never sends a key-down.
             try:self.event(True)
@@ -42,4 +47,7 @@ class RefillKeyboard:
                 log(f"INPUT L UP FAILED: {self.method}: {exc}; attempting key-up cleanup only")
                 self.keys.key(ord("L"),True)
                 raise RefillError(f"REFILL_INPUT_RELEASE_FAILED: {self.method}: {exc}") from exc
+            if down_at is not None:
+                log(f"INPUT L DOWN: {self.method} returned without error; game receipt not verified")
             log(f"INPUT L UP: {self.method} returned without error")
+            if elapsed is not None:log(f"INPUT L HOLD: requested={hold_ms}ms; measured={elapsed:.1f}ms (host-side); down/up calls=1/1")
