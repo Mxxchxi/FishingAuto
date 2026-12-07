@@ -3,7 +3,7 @@ from adaptive_display import enable_dpi_awareness, physical_pixels
 enable_dpi_awareness()
 import ctypes as C
 from ctypes import wintypes as W
-import json, time, threading, queue, traceback
+import json, sys, time, threading, queue, traceback
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
@@ -15,7 +15,7 @@ from overlay import GameOverlay, captured_overlay
 from controls import Keys, BiteGate, INPUT, control_hold
 from refill_keyboard import RefillKeyboard
 
-ROOT=Path(__file__).parent
+ROOT=Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 from settings import DEFAULT, RANGES, ADVANCED, validate
 U=C.WinDLL("user32", use_last_error=True)
 U.SendInput.argtypes=[W.UINT,C.POINTER(INPUT),C.c_int]

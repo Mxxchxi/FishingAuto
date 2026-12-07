@@ -1,4 +1,4 @@
-import hashlib, json, os, pathlib, re, threading, queue, urllib.request, urllib.error
+import hashlib, json, os, pathlib, re, sys, threading, queue, urllib.request, urllib.error
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 from release_version import VERSION
@@ -21,7 +21,8 @@ def check(key,device):
         except Exception:return {"ok":False,"code":"DENIED"}
     except Exception:return {"ok":False,"code":"NETWORK_OR_SERVER_ERROR"}
 def key_path():
-    return pathlib.Path(os.environ.get("FISHINGAUTO_KEY_FILE",str(pathlib.Path(__file__).resolve().with_name("key.txt"))))
+    launcher = sys.executable if getattr(sys, "frozen", False) else __file__
+    return pathlib.Path(os.environ.get("FISHINGAUTO_KEY_FILE", str(pathlib.Path(launcher).resolve().with_name("key.txt"))))
 def read_key_file():
     try:key=key_path().read_text(encoding="utf-8-sig").strip()
     except FileNotFoundError:return ""

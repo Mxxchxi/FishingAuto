@@ -21,6 +21,12 @@ with tempfile.TemporaryDirectory() as tmp:
  subprocess.check_call([sys.executable,'detector.py'],cwd=app)
  subprocess.check_call([sys.executable,'-m','unittest','discover','-v'],cwd=app)
  subprocess.check_call([sys.executable,'-c',"from main import App; from settings import DEFAULT; a=App(); a.root.update(); assert set(a.vars)==set(DEFAULT); from release_version import VERSION; assert VERSION in a.root.title(); a.render(); widgets=lambda w:[w]+[x for c in w.winfo_children() for x in widgets(c)]; labels=[str(x.cget('text')) for x in widgets(a.root) if x.winfo_class() in ('TButton','TCheckbutton')]; assert labels.count('START / F10')==1,labels; assert not any('preview only' in x.lower() or 'start live' in x.lower() or 'start selected' in x.lower() for x in labels),labels; assert not a.vars['dry_run'].get(); assert labels.count('Display Graph')==2; a.display_graph.set(False); a.display_statistics.set(False); a.apply_graph_display(persist=False); assert a.graph_overlay is None; assert not hasattr(a,'graph_card'); assert a.preview.winfo_manager()=='pack'; a.render(); a.root.destroy()"],cwd=app)
+ if '--exe' in sys.argv:
+  subprocess.check_call([
+   sys.executable, '-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed',
+   '--name', 'FishingAuto', '--distpath', str(out), '--workpath', str(p/'build'),
+   '--specpath', str(p), '--add-data', 'assets:assets', 'main.py',
+  ],cwd=app)
  target=out/'FishingAuto.zip'
  with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED) as z:
   for f in sorted(app.rglob('*')):

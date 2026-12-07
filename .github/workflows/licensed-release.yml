@@ -1,6 +1,8 @@
 name: Licensed releases
 on:
   workflow_dispatch:
+  pull_request:
+    paths: ['RELEASE_VERSION.txt']
   push:
     branches: [main]
     paths: ['RELEASE_VERSION.txt']
@@ -17,25 +19,46 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install "opencv-python>=4.8,<5" "numpy>=1.24,<3" "mss>=9,<11" "Pillow>=10,<13"
+      - run: python -m pip install "opencv-python-headless==4.11.0.86" "numpy==1.26.4" "mss>=9,<11" "Pillow>=10,<13" "pyinstaller==6.17.0"
       - run: python -m pip install -r base_source/requirements-input.txt
       - run: python -c "import pyautogui,pydirectinput,pynput.keyboard"
       - run: python -m py_compile admin_key_manager.py license_client.py release_version.py
       - run: python -c "from release_version import VERSION; from pathlib import Path; assert VERSION == Path('RELEASE_VERSION.txt').read_text().strip()"
       - run: python -m unittest -v test_key_file test_admin_name test_fusion_admin test_adaptive_display
-      - run: python build_v19.py
+      - run: python build_v19.py --exe
+      - name: Measure executable and check startup
+        shell: pwsh
+        run: |
+          $exe = Get-Item dist/FishingAuto.exe
+          Write-Host "FishingAuto.exe size in bytes $($exe.Length)"
+          $env:FISHINGAUTO_KEY_FILE = Join-Path $env:RUNNER_TEMP "fishingauto-empty-key.txt"
+          $process = Start-Process -FilePath $exe.FullName -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(45)
+            do {
+              Start-Sleep -Milliseconds 500
+              $windows = @(Get-Process -Name FishingAuto -ErrorAction SilentlyContinue)
+              if ($windows.MainWindowTitle -contains 'FishingAuto') { break }
+              if ($process.HasExited) { throw 'Executable exited before showing its license prompt' }
+            } while ((Get-Date) -lt $deadline)
+            if ($windows.MainWindowTitle -notcontains 'FishingAuto') { throw 'License prompt did not appear' }
+          } finally {
+            taskkill /PID $process.Id /T /F
+          }
+          if ($exe.Length -gt 20000000) { throw "Executable exceeds 20 MB ($($exe.Length) bytes)" }
       - name: Package admin and checksums
         shell: pwsh
         run: |
           Compress-Archive -Path admin_key_manager.py,adaptive_display.py,responsive_ui.py,run-admin.bat,release_version.py -DestinationPath dist/FishingAuto-Admin.zip
-          $lines = @('FishingAuto.zip','FishingAuto-Admin.zip') | ForEach-Object { ((Get-FileHash "dist/$_" -Algorithm SHA256).Hash.ToLower() + "  $_") }
+          $lines = @('FishingAuto.zip','FishingAuto-Admin.zip','FishingAuto.exe') | ForEach-Object { ((Get-FileHash "dist/$_" -Algorithm SHA256).Hash.ToLower() + "  $_") }
           $lines | Set-Content -Encoding ascii dist/SHA256SUMS.txt
       - name: Publish
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version=(Get-Content RELEASE_VERSION.txt -Raw).Trim()
           if($version -notmatch '^\d+\.\d+\.\d+$'){throw 'Invalid version'}
-          gh release create "v$version" dist/FishingAuto.zip dist/FishingAuto-Admin.zip dist/SHA256SUMS.txt --prerelease --title "FishingAuto $version" --notes "Licensed automatic download; key.txt remains local. Windows acceptance test pending."
+          gh release create "v$version" dist/FishingAuto.zip dist/FishingAuto-Admin.zip dist/FishingAuto.exe dist/SHA256SUMS.txt --prerelease --title "FishingAuto $version" --notes "Licensed automatic download; key.txt remains local. Windows acceptance test pending."
           if($LASTEXITCODE -ne 0){throw 'Release failed'}

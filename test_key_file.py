@@ -1,4 +1,4 @@
-import ast, os, pathlib, tempfile, unittest
+import ast, os, pathlib, sys, tempfile, unittest
 from unittest.mock import patch
 class KeyFileTests(unittest.TestCase):
     def test_both_clients(self):
@@ -8,7 +8,7 @@ class KeyFileTests(unittest.TestCase):
                 tree=ast.parse(src.read_text(encoding="utf-8"))
                 names={"key_path","read_key_file","save_entered_key"}
                 funcs=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in names]
-                ns={"os":os,"pathlib":pathlib,"__file__":str(src)}
+                ns={"os":os,"pathlib":pathlib,"sys":sys,"__file__":str(src)}
                 exec(compile(ast.Module(body=funcs,type_ignores=[]),str(src),"exec"),ns)
                 f=pathlib.Path(tmp)/"key.txt"
                 with patch.dict(os.environ,{"FISHINGAUTO_KEY_FILE":str(f)}):
