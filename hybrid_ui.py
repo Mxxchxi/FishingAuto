@@ -33,7 +33,7 @@ def install(App, root_path):
         self.game_overlay_error=str(msg)
         original_overlay_error(self,msg)
     def start(self):
-        if getattr(self,'starting',False) or (self.worker and self.worker.is_alive()):return
+        if getattr(self,'template_recording',False) or getattr(self,'starting',False) or (self.worker and self.worker.is_alive()):return
         if not getattr(self,'license_allowed',True):return
         if self.pro_settings.invalid:
             self.pro_settings.reveal_invalid();self.write('START blocked: invalid settings');return
@@ -57,7 +57,7 @@ def install(App, root_path):
         finally:self.starting=False
         self.update_engine_status(None)
     def start_refill_test(self,trunk_only=False):
-        if self.starting or (self.worker and self.worker.is_alive()) or not self.license_allowed:return
+        if getattr(self,"template_recording",False) or self.starting or (self.worker and self.worker.is_alive()) or not self.license_allowed:return
         if self.pro_settings.invalid:self.pro_settings.reveal_invalid();return
         from main import Engine
         try:

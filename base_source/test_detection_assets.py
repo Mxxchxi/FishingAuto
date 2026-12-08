@@ -75,6 +75,27 @@ class AssetTests(unittest.TestCase):
         path.unlink()
         self.assertFalse(Detector(personal_dir=personal).personal_templates)
 
+    def test_trial_video_roundtrip_and_seek(self):
+        from template_capture import open_replay_writer
+        path = Path(self.tmp.name) / "trial.avi"
+        writer = open_replay_writer(path)
+        try:
+            for level in (50, 180, 230):
+                writer.write(np.full((1080,1920,3),level,dtype=np.uint8))
+        finally:
+            writer.release()
+        clip = cv2.VideoCapture(str(path), cv2.CAP_OPENCV_MJPEG)
+        try:
+            self.assertTrue(clip.isOpened())
+            self.assertEqual(int(clip.get(cv2.CAP_PROP_FRAME_COUNT)),3)
+            self.assertTrue(clip.set(cv2.CAP_PROP_POS_FRAMES,1))
+            ok, frame = clip.read()
+            self.assertTrue(ok)
+            self.assertEqual(frame.shape,(1080,1920,3))
+            self.assertAlmostEqual(float(frame.mean()),180,delta=4)
+        finally:
+            clip.release()
+
     def test_missing(self):
         (self.root/"mini.png").unlink()
         with self.assertRaisesRegex(AssetError,"ASSET_MISSING: .*mini.png"):load_templates(self.root)
