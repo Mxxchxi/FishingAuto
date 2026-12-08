@@ -1,7 +1,7 @@
 @echo off
 setlocal DisableDelayedExpansion
 set "FA_SELF=%~f0"
-set "FISHINGAUTO_KEY_FILE=%~dp0key.txt"
+set "FISHINGAUTO_ADMIN_KEY_FILE=%~dp0adminkey.txt"
 set "FA_ROLE=admin"
 powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; try { $s=[IO.File]::ReadAllText($env:FA_SELF); $m='#'+'__FA_PS__'; $i=$s.IndexOf($m); if($i -lt 0){throw 'Invalid launcher'}; & ([scriptblock]::Create($s.Substring($i+$m.Length))) } catch { Write-Host $_.Exception.Message -ForegroundColor Red; exit 1 }"
 set "RC=%ERRORLEVEL%"

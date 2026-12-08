@@ -7,7 +7,7 @@ ROWS=[row(1,"Zeta","Active"),row(2,"Alpha","Unused",7),row(3,"Bravo","Expired"),
 class FusionAdminTests(unittest.TestCase):
     def load(self,dpi=100):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
-        key=pathlib.Path(tmp.name)/"key.txt";key.write_text("mock-admin")
+        key=pathlib.Path(tmp.name)/"adminkey.txt";key.write_text("mock-admin")
         r=tk.Tk();old_scale=float(r.tk.call("tk","scaling"));r.tk.call("tk","scaling",dpi/100*96/72)
         self.addCleanup(r.destroy)
         self.addCleanup(lambda:r.tk.call("tk","scaling",old_scale))
@@ -17,7 +17,7 @@ class FusionAdminTests(unittest.TestCase):
             if b["action"]=="list":return io.BytesIO(json.dumps(dict(ok=True,server_time="2026-12-07T00:00:00Z",rows=ROWS)).encode())
             raise AssertionError("Unexpected request")
         ns={"__file__":str(SRC),"__name__":"mock_admin"}
-        with patch.dict(os.environ,{"LOCALAPPDATA":tmp.name,"FISHINGAUTO_KEY_FILE":str(key)}),patch("tkinter.Tk",return_value=r),patch.object(r,"mainloop"),patch("urllib.request.urlopen",side_effect=request):
+        with patch.dict(os.environ,{"LOCALAPPDATA":tmp.name,"FISHINGAUTO_ADMIN_KEY_FILE":str(key)}),patch("tkinter.Tk",return_value=r),patch.object(r,"mainloop"),patch("urllib.request.urlopen",side_effect=request):
             exec(compile(SRC.read_text(encoding="utf-8"),str(SRC),"exec"),ns)
         r.update();return r,ns
     def test_stats_filter_sort_and_actions(self):

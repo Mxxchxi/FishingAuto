@@ -1,11 +1,11 @@
 @echo off
 setlocal DisableDelayedExpansion
 set "FA_SELF=%~f0"
-set "FISHINGAUTO_KEY_FILE=%~dp0key.txt"
+set "FISHINGAUTO_KEY_FILE="
+if exist "%~dp0userkey.txt" set "FISHINGAUTO_KEY_FILE=%~dp0userkey.txt"
 if /i "%~1"=="--rollback-v1.16" (
     set "FA_PIN_RELEASE=v1.16"
     set "FA_DESKTOP_ONLY=1"
-    if not exist "%~dp0key.txt" set "FISHINGAUTO_KEY_FILE="
 )
 set "FA_ROLE=user"
 powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; try { $s=[IO.File]::ReadAllText($env:FA_SELF); $m='#'+'__FA_PS__'; $i=$s.IndexOf($m); if($i -lt 0){throw 'Invalid launcher'}; & ([scriptblock]::Create($s.Substring($i+$m.Length))) } catch { Write-Host $_.Exception.Message -ForegroundColor Red; exit 1 }"

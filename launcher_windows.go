@@ -43,8 +43,8 @@ func run() error {
 
 	command := exec.Command(powerShell, "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.StdEncoding.EncodeToString(buffer))
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
-	command.Env = append(os.Environ(), "FA_ROLE=user", "FA_DESKTOP_ONLY=1")
-	key := filepath.Join(directory, "key.txt")
+	command.Env = append(os.Environ(), "FA_ROLE=user", "FA_DESKTOP_ONLY=1", "FISHINGAUTO_KEY_FILE=")
+	key := filepath.Join(directory, "userkey.txt")
 	if info, err := os.Stat(key); err == nil && info.Mode().IsRegular() {
 		command.Env = append(command.Env, "FISHINGAUTO_KEY_FILE="+key)
 	}

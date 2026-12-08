@@ -37,6 +37,30 @@ jobs:
           name: FishingAuto-Release-Checksum
           path: dist/SHA256SUMS.txt
           if-no-files-found: error
+  launcher:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: Build AutoFish with its Windows icon
+        shell: pwsh
+        run: |
+          go install github.com/akavel/rsrc@v0.10.2
+          if ($LASTEXITCODE -ne 0) { throw "Could not install the icon compiler" }
+          $compiler = Join-Path (go env GOPATH) "bin/rsrc.exe"
+          & $compiler -arch amd64 -ico FishingAuto.ico -o launcher_windows_amd64.syso
+          if ($LASTEXITCODE -ne 0) { throw "Could not compile the launcher icon" }
+          $env:GO111MODULE = "off"
+          go build -trimpath -ldflags "-s -w" -o AutoFish.exe .
+          if ($LASTEXITCODE -ne 0) { throw "Could not build AutoFish.exe" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FishingAuto-Launcher-Windows-x64
+          path: AutoFish.exe
+          if-no-files-found: error
   admin:
     runs-on: windows-latest
     steps:
@@ -65,7 +89,7 @@ jobs:
           if-no-files-found: error
   publish:
     if: github.ref == 'refs/heads/v1.13-development' || (github.event_name == 'push' && github.ref_type == 'tag')
-    needs: [build, admin]
+    needs: [build, admin, launcher]
     runs-on: windows-latest
     permissions:
       contents: write
@@ -80,6 +104,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: FishingAuto-Release-Checksum
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: FishingAuto-Launcher-Windows-x64
           path: release
       - name: Publish the exact package expected by installed clients
         shell: pwsh
@@ -108,11 +136,11 @@ jobs:
           } else {
             $refArgs = @('--target', $env:GITHUB_SHA)
           }
-          gh release create $tag $zip $manifest --repo $env:GITHUB_REPOSITORY @refArgs --draft --title "FishingAuto $tag"
+          gh release create $tag $zip $manifest "release/AutoFish.exe" --repo $env:GITHUB_REPOSITORY @refArgs --draft --title "FishingAuto $tag"
           if ($LASTEXITCODE -ne 0) { throw "Could not create the draft release" }
           $json = gh release view $tag --repo $env:GITHUB_REPOSITORY --json assets,isDraft
           if ($LASTEXITCODE -ne 0) { throw "Could not inspect the release assets" }
           $draft = $json | ConvertFrom-Json
-          if (!$draft.isDraft -or $draft.assets.Count -ne 2 -or $draft.assets.name -cnotcontains $name -or $draft.assets.name -cnotcontains "SHA256SUMS.txt") { throw "Release assets are incomplete" }
+          if (!$draft.isDraft -or $draft.assets.Count -ne 3 -or $draft.assets.name -cnotcontains $name -or $draft.assets.name -cnotcontains "SHA256SUMS.txt" -or $draft.assets.name -cnotcontains "AutoFish.exe") { throw "Release assets are incomplete" }
           gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false
           if ($LASTEXITCODE -ne 0) { throw "Could not publish the draft release" }

@@ -21,11 +21,38 @@ def check(key,device):
         except Exception:return {"ok":False,"code":"DENIED"}
     except Exception:return {"ok":False,"code":"NETWORK_OR_SERVER_ERROR"}
 def key_path():
-    return pathlib.Path(os.environ.get("FISHINGAUTO_KEY_FILE",str(pathlib.Path(__file__).resolve().with_name("key.txt"))))
+    return pathlib.Path(os.environ.get("FISHINGAUTO_KEY_FILE",str(pathlib.Path(__file__).resolve().with_name("userkey.txt"))))
+def desktop_user_key_path(home, directory):
+    override = os.environ.get("FISHINGAUTO_KEY_FILE")
+    legacy = [home / "key.txt", directory / "key.txt"]
+    destination = home / "userkey.txt"
+    if override:
+        supplied = pathlib.Path(override)
+        if supplied.name.lower() != "key.txt":
+            return supplied
+        legacy.insert(0, supplied)
+        adjacent = supplied.with_name("userkey.txt")
+        if adjacent.is_file():
+            return adjacent
+    if not destination.exists():
+        for old in legacy:
+            try:
+                key = old.read_text(encoding="utf-8-sig").strip().upper()
+            except (OSError, UnicodeError):
+                continue
+            if re.fullmatch(r"FA-[A-F0-9]{48}", key):
+                try:
+                    with destination.open("x", encoding="utf-8") as file:
+                        file.write(key + "\n")
+                except FileExistsError:
+                    pass
+                break
+    return destination
+
 def read_key_file():
     try:key=key_path().read_text(encoding="utf-8-sig").strip()
     except FileNotFoundError:return ""
-    if "\n" in key or "\r" in key:raise ValueError("Enter exactly one key in key.txt.")
+    if "\n" in key or "\r" in key:raise ValueError("Enter exactly one key in userkey.txt.")
     return key
 def save_entered_key(key):
     # Never replace a nonempty key file.
@@ -47,7 +74,7 @@ def launch(App):
         messagebox.showerror("Activation denied",result["code"],parent=root);root.destroy();return
     if entered:
         try:save_entered_key(key)
-        except OSError:messagebox.showwarning("Save failed","Activation succeeded, but key.txt could not be saved.",parent=root)
+        except OSError:messagebox.showwarning("Save failed","Activation succeeded, but userkey.txt could not be saved.",parent=root)
     root.destroy()
     app=App(); app.root.title(f"FishingAuto V{VERSION} | Licensed")
     clock=LicenseClock()

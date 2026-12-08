@@ -55,11 +55,11 @@ def copy_text(key):
 
 def key_path():
     entry = sys.executable if getattr(sys, "frozen", False) else __file__
-    return pathlib.Path(os.environ.get("FISHINGAUTO_KEY_FILE",str(pathlib.Path(entry).resolve().with_name("key.txt"))))
+    return pathlib.Path(os.environ.get("FISHINGAUTO_ADMIN_KEY_FILE",str(pathlib.Path(entry).resolve().with_name("adminkey.txt"))))
 def read_key_file():
     try:key=key_path().read_text(encoding="utf-8-sig").strip()
     except FileNotFoundError:return ""
-    if "\n" in key or "\r" in key:raise ValueError("Enter exactly one key in key.txt.")
+    if "\n" in key or "\r" in key:raise ValueError("Enter exactly one key in adminkey.txt.")
     return key
 def save_entered_key(key):
     # Never replace a nonempty key file.
@@ -73,7 +73,7 @@ if getattr(sys, "frozen", False) and sys.argv[1:] == ["--verify-package"]:
     sample = b"FishingAuto Admin"
     if dpapi(dpapi(sample), decrypt=True) != sample:
         raise RuntimeError("DPAPI round trip failed")
-    if key_path() != pathlib.Path(sys.executable).resolve().with_name("key.txt"):
+    if key_path() != pathlib.Path(sys.executable).resolve().with_name("adminkey.txt"):
         raise RuntimeError("The key path must be beside the executable")
     root.destroy()
     raise SystemExit(0)
@@ -86,7 +86,7 @@ try:
     api("login")
     if entered:
         try:save_entered_key(password)
-        except OSError:messagebox.showwarning("Save failed","Login succeeded, but key.txt could not be saved.",parent=root)
+        except OSError:messagebox.showwarning("Save failed","Login succeeded, but adminkey.txt could not be saved.",parent=root)
 except Exception as e:messagebox.showerror("Login failed",str(e),parent=root);root.destroy();raise SystemExit
 root.deiconify()
 try:history=load_history()

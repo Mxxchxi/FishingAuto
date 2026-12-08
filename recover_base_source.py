@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as tmp:
             if item.is_dir() or p.parts[0]!="FishingAuto" or len(p.parts)<2:continue
             rel=PurePosixPath(*p.parts[1:])
             if ".." in rel.parts or "\\" in str(rel):raise ValueError(str(rel))
-            if rel.name.lower() in {"key.txt","config.json",".env"} or any(x.lower() in {"__pycache__",".git","logs","venv",".venv"} for x in rel.parts):continue
+            if rel.name.lower() in {"key.txt","userkey.txt","adminkey.txt","config.json",".env"} or any(x.lower() in {"__pycache__",".git","logs","venv",".venv"} for x in rel.parts):continue
             if rel.suffix.lower() not in {".py",".png",".jpg",".jpeg",".bmp",".ico",".webp",".bat",".md",".txt",".json",".yaml",".yml"}:continue
             if rel.suffix.lower() in {".txt",".json",".yaml",".yml"} and rel.name.lower() not in {"requirements.txt","readme.txt"}:continue
             target=DEST.joinpath(*rel.parts)
