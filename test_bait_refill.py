@@ -7,7 +7,7 @@ from settings import DEFAULT,validate
 
 class RefillTests(unittest.TestCase):
     def test_schedule(self):
-        cfg=validate({"auto_refill_bait":True,"dry_run":False})
+        cfg=validate({"auto_refill_bait":True,"dry_run":False,"refill_mode":"round","refill_rounds":10,"refill_random":0})
         r=RefillSchedule(cfg,0)
         for i in range(9):r.completed(i);self.assertFalse(r.ready("idle",False,i+1))
         r.completed(10);self.assertFalse(r.ready("mini",True,11));self.assertFalse(r.ready("idle",False,12))
@@ -36,7 +36,7 @@ class RefillTests(unittest.TestCase):
         self.assertTrue(refill.ready("idle",False,62.45))
 
     def test_due_refill_can_start_on_fresh_confirmed_catch(self):
-        cfg=validate({"auto_refill_bait":True,"dry_run":False,"refill_rounds":2})
+        cfg=validate({"auto_refill_bait":True,"dry_run":False,"refill_mode":"round","refill_rounds":2,"refill_random":0})
         refill=RefillSchedule(cfg,0)
         refill.completed(1)
         self.assertFalse(refill.ready("success",False,1,confirmed_catch=True))
@@ -54,7 +54,8 @@ class RefillTests(unittest.TestCase):
         r=RefillSchedule(validate({"auto_refill_bait":True,"refill_mode":"time","refill_minutes":1,"dry_run":False}),0)
         r.completed(59);self.assertFalse(r.due);r.completed(60);self.assertTrue(r.due)
     def test_config(self):
-        self.assertFalse(DEFAULT["auto_refill_bait"]);self.assertEqual(DEFAULT["refill_rounds"],10)
+        self.assertFalse(DEFAULT["auto_refill_bait"])
+        self.assertEqual(tuple(DEFAULT[key] for key in ("refill_mode","refill_rounds","refill_minutes","refill_random")),("time",5,30,20))
         for data in ({"refill_mode":"bad"},{"refill_rounds":0},{"refill_minutes":121}):
             with self.assertRaises(ValueError):validate(data)
     def test_vision_fhd(self):

@@ -8,6 +8,7 @@ import numpy as np
 from bait_templates import load
 from compact_modal_templates import load_modal, MODAL_ROIS
 from detector import validate_frame
+from settings import DEFAULT
 
 REFILL_KEYS=("auto_refill_bait","refill_mode","refill_rounds","refill_minutes","refill_random","refill_input_method","refill_hold_ms","refill_focus_delay_ms")
 ROIS={"inventory":(150,95,280,150),"storage":(650,95,750,155),"bait":(685,163,960,540),"take":(530,275,660,340),"modal_bait":(540,335,620,425),"max":(760,335,830,385),"confirm":(690,435,810,487),"maxed":(780,390,830,432)}
@@ -102,9 +103,10 @@ class RefillSchedule:
     """Run a due refill after a brief stretch of idle detection."""
     def __init__(self, cfg, now):
         self.enabled = bool(cfg.get("auto_refill_bait", False)) and not cfg.get("dry_run", False)
-        self.mode = cfg.get("refill_mode", "round")
-        self.interval = cfg.get("refill_rounds", 10) if self.mode == "round" else cfg.get("refill_minutes", 5)
-        self.random_offset = cfg.get("refill_random", 0)
+        self.mode = cfg.get("refill_mode", DEFAULT["refill_mode"])
+        field = "refill_rounds" if self.mode == "round" else "refill_minutes"
+        self.interval = cfg.get(field, DEFAULT[field])
+        self.random_offset = cfg.get("refill_random", DEFAULT["refill_random"])
         self.finished(now)
 
     def update_due(self, now):

@@ -45,7 +45,7 @@ class FHDRefillTests(unittest.TestCase):
             p.write_bytes(cv2.imencode(".png",np.zeros((768,1360,3),np.uint8))[1].tobytes())
             with self.assertRaisesRegex(RefillError,"REFILL_FHD_REQUIRED"):analyze_image(p)
     def test_defer_preserves_pending_schedule(self):
-        r=RefillSchedule(dict(DEFAULT,auto_refill_bait=True,dry_run=False,refill_rounds=1),0)
+        r=RefillSchedule(dict(DEFAULT,auto_refill_bait=True,dry_run=False,refill_mode="round",refill_rounds=1),0)
         r.completed(1);r.interrupt();self.assertTrue(r.due);self.assertFalse(r.ready("idle",False,2))
         self.assertTrue(r.ready("idle",False,2.5))
     def test_fhd_coordinate_mapping(self):

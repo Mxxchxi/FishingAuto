@@ -53,6 +53,7 @@ class KeyboardLabTests(unittest.TestCase):
         a=App()
         try:
             p=a.refill_panel
+            self.assertEqual(set(p.controls),{"refill_mode","refill_rounds","refill_minutes","refill_random"})
             self.assertEqual(a.vars["refill_input_method"].get(),"Scan Code")
             p.event(dict(kind="begin",test=True,trunk_only=True))
             p.event(dict(kind="end",test=True,trunk_only=True,result="PASS",message="Trunk verified"))
