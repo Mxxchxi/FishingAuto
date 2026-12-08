@@ -7,7 +7,7 @@ from settings import DEFAULT
 class MinigameControlTests(unittest.TestCase):
     def setUp(self):
         self.control = MinigameControl()
-        self.cfg = dict(DEFAULT, deadband=5, prediction=.5, velocity_smoothing=0, fps=120)
+        self.cfg = dict(DEFAULT, deadband=5, prediction=.5, velocity_smoothing=0, fps=120, control_strength=1, distance_response=1)
 
     def test_short_bar_has_smaller_deadband(self):
         self.assertEqual(adaptive_deadband(5, 90), 5)

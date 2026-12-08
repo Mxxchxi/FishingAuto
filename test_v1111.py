@@ -20,7 +20,7 @@ class StrengthTests(unittest.TestCase):
         self.assertFalse(control_hold(8,0,.5,5,.5,False))
         self.assertFalse(control_hold(-4,0,.5,5,2,True))
     def test_config(self):
-        self.assertEqual(validate({})["control_strength"],1.)
+        self.assertEqual(validate({})["control_strength"],DEFAULT["control_strength"])
         for n in (.1,3.):self.assertEqual(validate({"control_strength":n})["control_strength"],n)
         for n in (0,4,float("nan")):
             with self.assertRaises(ValueError):validate({"control_strength":n})
