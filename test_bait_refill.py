@@ -1,5 +1,5 @@
 import unittest, threading
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import numpy as np
 import cv2
 from bait_refill import RefillVision, RefillSchedule, run_refill, physical_point, RefillError, RefillCancelled
@@ -11,8 +11,30 @@ class RefillTests(unittest.TestCase):
         r=RefillSchedule(cfg,0)
         for i in range(9):r.completed(i);self.assertFalse(r.ready("idle",False,i+1))
         r.completed(10);self.assertFalse(r.ready("mini",True,11));self.assertFalse(r.ready("idle",False,12))
-        r.completed(13);self.assertFalse(r.ready("idle",False,14));self.assertTrue(r.ready("idle",False,14.5))
+        self.assertEqual(r.count,10);self.assertTrue(r.ready("idle",False,12.5))
         r.finished(15);self.assertEqual(r.count,0);self.assertFalse(r.due)
+    def test_random_interval_resampled_after_refill(self):
+        for mode, interval in (("round", "refill_rounds"), ("time", "refill_minutes")):
+            with self.subTest(mode=mode), patch("bait_refill.randint", side_effect=[10, 20]) as draw:
+                cfg=validate({"auto_refill_bait":True,"dry_run":False,"refill_mode":mode,interval:20,"refill_random":10})
+                refill=RefillSchedule(cfg,0)
+                self.assertEqual(refill.target,10)
+                refill.ready("idle",False,1)
+                draw.assert_called_once_with(10,20)
+                refill.finished(5)
+                self.assertEqual(refill.target,20)
+                self.assertEqual(draw.call_count,2)
+
+    def test_timer_due_without_result_and_idle_resets_on_bite(self):
+        refill=RefillSchedule(validate({"auto_refill_bait":True,"refill_mode":"time","refill_minutes":1,"dry_run":False}),0)
+        self.assertFalse(refill.ready("idle",False,59))
+        self.assertFalse(refill.ready("idle",False,60))
+        self.assertTrue(refill.due)
+        self.assertFalse(refill.ready("bite",False,60.4))
+        self.assertFalse(refill.ready("idle",True,61))
+        self.assertFalse(refill.ready("idle",False,62))
+        self.assertTrue(refill.ready("idle",False,62.45))
+
     def test_time_and_disabled(self):
         for enabled,dry in ((False,False),(True,True)):
             r=RefillSchedule(validate({"auto_refill_bait":enabled,"dry_run":dry}),0);r.completed(9999);self.assertFalse(r.due)

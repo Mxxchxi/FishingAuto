@@ -1,6 +1,7 @@
 """Opt-in refill workflow. All input uses normal Win32 controls; no game memory access."""
 import time, json, os, base64, zlib
 from pathlib import Path
+from random import randint
 from datetime import datetime, timezone
 import cv2
 import numpy as np
@@ -8,7 +9,7 @@ from bait_templates import load
 from compact_modal_templates import load_modal, MODAL_ROIS
 from detector import validate_frame
 
-REFILL_KEYS=("auto_refill_bait","refill_mode","refill_rounds","refill_minutes","refill_input_method","refill_hold_ms","refill_focus_delay_ms")
+REFILL_KEYS=("auto_refill_bait","refill_mode","refill_rounds","refill_minutes","refill_random","refill_input_method","refill_hold_ms","refill_focus_delay_ms")
 ROIS={"inventory":(150,95,280,150),"storage":(650,95,750,155),"bait":(685,163,960,540),"take":(530,275,660,340),"modal_bait":(540,335,620,425),"max":(760,335,830,385),"confirm":(690,435,810,487),"maxed":(780,390,830,432)}
 THRESHOLDS={"inventory":.91,"storage":.91,"bait":.87,"take":.91,"modal_bait":.89,"max":.91,"confirm":.91,"maxed":.92}
 REFILL_TIMEOUT=10.0
@@ -94,28 +95,46 @@ def save_refill_debug(frame,scores,rect,reason,directory=None,profile=None):
     tmp=metadata.with_suffix(".tmp");tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding="utf-8");os.replace(tmp,metadata)
     return image,metadata
 
+def refill_range(interval, random_offset):
+    return max(1, interval - random_offset), interval
+
 class RefillSchedule:
-    """Count recognized round results once, and wait for a quiet post-result idle."""
-    def __init__(self,cfg,now):
-        self.enabled=bool(cfg.get("auto_refill_bait",False)) and not cfg.get("dry_run",False)
-        self.mode=cfg.get("refill_mode","round");self.rounds=cfg.get("refill_rounds",10);self.seconds=60*cfg.get("refill_minutes",5)
-        self.count=0;self.last=now;self.due=False;self.safe=False;self.idle=None
-    def completed(self,now):
-        if not self.enabled:return
-        self.count+=1
-        self.due=self.due or (self.count>=self.rounds if self.mode=="round" else now-self.last>=self.seconds)
-        self.safe=self.due;self.idle=None
+    """Run a due refill after a brief stretch of idle detection."""
+    def __init__(self, cfg, now):
+        self.enabled = bool(cfg.get("auto_refill_bait", False)) and not cfg.get("dry_run", False)
+        self.mode = cfg.get("refill_mode", "round")
+        self.interval = cfg.get("refill_rounds", 10) if self.mode == "round" else cfg.get("refill_minutes", 5)
+        self.random_offset = cfg.get("refill_random", 0)
+        self.finished(now)
+
+    def update_due(self, now):
+        elapsed = self.count if self.mode == "round" else (now - self.last) / 60
+        self.due = self.enabled and elapsed >= self.target
+
+    def completed(self, now):
+        if self.enabled:
+            self.count += 1
+            self.update_due(now)
+
     def interrupt(self):
-        self.safe=False;self.idle=None
-    def ready(self,state,active,now):
-        if not self.enabled or not self.due or not self.safe:return False
-        if active or state in ("mini","bite","wait"):
-            self.interrupt();return False
-        if state!="idle":self.idle=None;return False
-        if self.idle is None:self.idle=now
-        return now-self.idle>=.45
-    def finished(self,now):
-        self.count=0;self.last=now;self.due=False;self.interrupt()
+        self.idle = None
+
+    def ready(self, state, active, now):
+        self.update_due(now)
+        if not self.due or active or state != "idle":
+            self.interrupt()
+            return False
+        if self.idle is None:
+            self.idle = now
+        return now >= self.idle + .45
+
+    def finished(self, now):
+        low, high = refill_range(self.interval, self.random_offset)
+        self.target = randint(low, high) if self.enabled and low < high else high
+        self.count = 0
+        self.last = now
+        self.due = False
+        self.interrupt()
 
 def physical_point(rect,point):
     x,y=point

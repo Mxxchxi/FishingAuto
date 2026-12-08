@@ -254,7 +254,7 @@ class Engine:
         try:
             d=Detector(self.cfg)
             refill=RefillSchedule(self.cfg,self.started);vision=RefillVision() if refill.enabled else None
-            if refill.enabled:self.post('log',f'Refill enabled: {refill.mode}, {refill.rounds} rounds / {refill.seconds//60} minutes')
+            if refill.enabled:self.post('log',f'Refill enabled: {refill.mode}, target {refill.target} {"rounds" if refill.mode=="round" else "minutes"}')
             self.post('log',f'Asset check: {len(d.templates)}/12 templates ready')
             with (getattr(mss, 'MSS', None) or mss.mss)() as cap:
                 while not self.stop.is_set():
@@ -270,13 +270,13 @@ class Engine:
                     if last_focus!='focused':self.post('log','Game focused: '+window_title(h));last_focus='focused'
                     rect=region(h)
                     if rect!=last_rect:
-                        minigame.reset()
+                        minigame.reset();refill.interrupt()
                         self.post('log',f'Capture client: {rect}');last_rect=rect
                     if rect['width']<640 or rect['height']<360 or abs(rect['width']/max(1,rect['height'])-16/9)>.09:
                         self.latest=None;self.keys.release();minigame.reset();refill.interrupt();self.post('status',f"Unsupported client: {rect['width']}x{rect['height']} (use 16:9)");self.stop.wait(.3);continue
                     raw=validate_frame(cap.grab(rect),4,'CAPTURE_FRAME');f=cv2.cvtColor(raw,cv2.COLOR_BGRA2BGR);f=cv2.resize(f,(1920,1080));
                     if self.overlay_live and captured_overlay(f):
-                        self.latest=None;self.keys.release();minigame.reset();self.overlay_live=False;self.post('overlay_error','Overlay appeared in capture; disabled to prevent false detections.');self.stop.wait(.15);continue
+                        self.latest=None;self.keys.release();minigame.reset();refill.interrupt();self.overlay_live=False;self.post('overlay_error','Overlay appeared in capture; disabled to prevent false detections.');self.stop.wait(.15);continue
                     r=d.detect(f);s=r['state'];dry=cfg['dry_run']; action='release'; control=cfg['minigame_control']; gate.update(s,now)
                     if s!=prev_state or now-last_diag>=3:
                         scores=' '.join(f'{k}={v:.2f}' for k,v in r['scores'].items())
@@ -333,7 +333,7 @@ class Engine:
                             if not self.refill_bait(cap,h,rect,vision):break
                             refill.finished(time.monotonic());last_wait=time.monotonic();last_start=last_wait;sent_start=False
                             self.post('status','IDLE | Refill sequence completed');continue
-                        if s=='idle' and not active and not (refill.due and refill.safe) and cfg['start_key'] and cfg['auto_fishing'] and (not sent_start or cfg['auto_restart'] and cfg['auto_recovery']) and now-max(last_wait,last_start,self.started)>cfg['restart_delay']:
+                        if s=='idle' and not active and not (refill.due and is_refill_fhd(rect)) and cfg['start_key'] and cfg['auto_fishing'] and (not sent_start or cfg['auto_restart'] and cfg['auto_recovery']) and now-max(last_wait,last_start,self.started)>cfg['restart_delay']:
                             if not dry and not self.stop.is_set() and U.GetForegroundWindow()==h:self.keys.tap(cfg['start_key'],cfg['start_ms']/1000)
                             last_start=now;sent_start=True;self.post('log','Configured start key sent'+(' (preview)' if dry else ''))
                     if s=='mini' and action!=last_action:
@@ -345,8 +345,8 @@ class Engine:
                         if refill.enabled and not is_refill_fhd(rect):
                             self.refill_event('schedule',next='FHD required')
                         elif refill.enabled:
-                            remaining=max(0,refill.rounds-refill.count) if refill.mode=='round' else max(0,int(refill.seconds-(now-refill.last)+.999))
-                            self.refill_event('schedule',next='After safe round' if refill.due or remaining==0 else f'{remaining} Rounds' if refill.mode=='round' else f'{remaining//60}m {remaining%60:02}s')
+                            remaining=max(0,refill.target-refill.count) if refill.mode=='round' else max(0,int(refill.target*60-(now-refill.last)+.999))
+                            self.refill_event('schedule',next='Waiting for idle' if refill.due or remaining==0 else f'{remaining} Rounds' if refill.mode=='round' else f'{remaining//60}m {remaining%60:02}s')
                         else:self.refill_event('schedule',next='—')
                         self.post('status',f'{s.upper()} | {action} | '+('PREVIEW ONLY' if dry else 'LIVE'))
                         self.post('stats',(self.success,self.fail,self.unknown,int(now-self.started)))

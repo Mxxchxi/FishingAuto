@@ -46,7 +46,7 @@ class FHDRefillTests(unittest.TestCase):
             with self.assertRaisesRegex(RefillError,"REFILL_FHD_REQUIRED"):analyze_image(p)
     def test_defer_preserves_pending_schedule(self):
         r=RefillSchedule(dict(DEFAULT,auto_refill_bait=True,dry_run=False,refill_rounds=1),0)
-        r.completed(1);r.interrupt();self.assertTrue(r.due);self.assertFalse(r.safe);self.assertFalse(r.ready("idle",False,2))
-        r.completed(3);self.assertFalse(r.ready("idle",False,4));self.assertTrue(r.ready("idle",False,4.5))
+        r.completed(1);r.interrupt();self.assertTrue(r.due);self.assertFalse(r.ready("idle",False,2))
+        self.assertTrue(r.ready("idle",False,2.5))
     def test_fhd_coordinate_mapping(self):
         self.assertEqual(physical_point(dict(left=-1920,top=20,width=1920,height=1080),(500,150)),(-920,320))

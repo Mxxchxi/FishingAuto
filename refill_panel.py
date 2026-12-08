@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk
 from responsive_ui import ScrollSurface, grid_flow, columns_for
-from bait_refill import REFILL_KEYS
+from bait_refill import REFILL_KEYS, refill_range
 from settings import DEFAULT, REFILL_METHODS
 from refill_preview import open_preview
 
@@ -29,14 +29,14 @@ class RefillPanel(ttk.Frame):
         ttk.Label(left,text="REFILL SETTINGS",style="Muted.TLabel",font=("Segoe UI",10,"bold")).pack(anchor="w")
         self.switch=ttk.Checkbutton(left,text="Auto Refill Bait",variable=app.vars["auto_refill_bait"],style="Toggle.TCheckbutton");self.switch.pack(fill="x",pady=4)
         self.controls={}
-        for key,label in (("refill_mode","Mode"),("refill_rounds","Every N Rounds"),("refill_minutes","Every N Minutes"),("refill_input_method","L Input Method"),("refill_hold_ms","L Hold (10–1000 ms)"),("refill_focus_delay_ms","Focus Delay (ms)")):
+        for key,label in (("refill_mode","Mode"),("refill_rounds","Every N Rounds"),("refill_minutes","Every N Minutes"),("refill_random","Random Offset"),("refill_input_method","L Input Method"),("refill_hold_ms","L Hold (10–1000 ms)"),("refill_focus_delay_ms","Focus Delay (ms)")):
             row=ttk.Frame(left,style="Card.TFrame");row.pack(fill="x",pady=2)
             ttk.Label(row,text=label,style="Card.TLabel").pack(side="left")
             choices={"refill_mode":("round","time"),"refill_input_method":REFILL_METHODS}
             entry=ttk.Combobox(row,textvariable=app.vars[key],values=choices[key],state="readonly",width=14) if key in choices else ttk.Entry(row,textvariable=app.vars[key],width=9,style="Pro.TEntry")
             entry.pack(side="right");self.controls[key]=entry
         ttk.Label(left,text="Inventory: L  /  Worm  /  MAX",style="Muted.TLabel").pack(anchor="w",pady=4)
-        ttk.Label(left,text="เติมเหยื่อหลังจบรอบตกปลา ตั้งค่าแล้วกด Save ก่อนเริ่ม",style="Muted.TLabel",wraplength=240).pack(anchor="w")
+        ttk.Label(left,text="เติมเหยื่อเมื่อถึงกำหนดและเกมว่าง Random Offset ใช้หน่วยตามโหมด (0 = รอบเวลาคงที่)",style="Muted.TLabel",wraplength=240).pack(anchor="w")
         buttons=ttk.Frame(left,style="Card.TFrame");buttons.pack(fill="x",pady=(4,0))
         self.save_button=ttk.Button(buttons,text="Save",style="Accent.TButton",command=app.save);self.save_button.pack(side="left",fill="x",expand=True,padx=2)
         self.reset_button=ttk.Button(buttons,text="Reset Refill",command=self.reset);self.reset_button.pack(side="left",fill="x",expand=True,padx=2)
@@ -69,8 +69,12 @@ class RefillPanel(ttk.Frame):
             enabled=self.app.vars["auto_refill_bait"].get();self.status.set("READY" if enabled else "DISABLED")
             try:
                 mode=self.app.vars["refill_mode"].get()
-                self.next_text.set((self.app.vars["refill_rounds"].get()+" Rounds" if mode=="round" else self.app.vars["refill_minutes"].get()+" Min") if enabled else "—")
-            except tk.TclError:self.next_text.set("—")
+                field, unit = ("refill_rounds", "Rounds") if mode == "round" else ("refill_minutes", "Min")
+                low, high = refill_range(int(self.app.vars[field].get()), int(self.app.vars["refill_random"].get()))
+                interval = str(high) if low == high else f"{low}–{high}"
+                self.next_text.set(f"{interval} {unit}" if enabled and not invalid else "—")
+            except (tk.TclError, ValueError):
+                self.next_text.set("—")
     def update_buttons(self,alive,testing,license_allowed,starting):
         for w in (self.test_button,self.test_l_button,self.preview_button):w.state(["disabled"] if alive or starting or not license_allowed else ["!disabled"])
         self.stop_button.state(["!disabled"] if testing and alive else ["disabled"])
