@@ -126,7 +126,7 @@ class Engine:
         trunk_only=bool(test and self.refill_trunk_only)
         self.refill_event('begin',test=test,trunk_only=trunk_only)
         last_frame=None;last_scores={};last_report=-float('inf');last_rect=dict(rect)
-        generation=0;seen_generation=-1;l_attempts=0
+        generation=0;seen_generation=-1;l_attempts=0;escape_attempted=False
         def diagnostic(message):
             self.refill_event("diagnostic",message=message);self.post("log","Refill: "+message)
         def guard(observe=True):
@@ -158,7 +158,7 @@ class Engine:
                 self.refill_event("diagnostic",message=f"Profile: {getattr(vision, 'profile', 'unknown')} | "+score_summary(last_scores));last_report=now
             return hits
         def key(name):
-            nonlocal l_attempts
+            nonlocal l_attempts,escape_attempted
             input_guard()
             try:
                 if name=="L":
@@ -167,6 +167,7 @@ class Engine:
                     keyboard=RefillKeyboard(self.cfg["refill_input_method"],self.keys,U)
                     keyboard.tap(self.cfg["refill_hold_ms"],self.stop,input_guard,diagnostic)
                 else:
+                    escape_attempted=True
                     self.keys.key(27)
                     try:
                         if self.stop.wait(.04):raise RefillCancelled()
@@ -197,6 +198,11 @@ class Engine:
             ok=run_refill(scan,key,click,guard,wait,log,trunk_only=True) if trunk_only else run_refill(scan,key,click,guard,wait,log)
             self.refill_event("end",test=test,trunk_only=trunk_only,result="PASS" if ok else "CANCELLED",message=("Trunk verified; left open for inspection" if trunk_only else "UI sequence complete; quantity not verified") if ok else "Stopped by user")
             return ok
+        except RefillCancelled:
+            self.refill_event("end",test=test,trunk_only=trunk_only,result="CANCELLED",message="Stopped by user")
+            if test:
+                raise
+            return False
         except Exception as exc:
             if last_frame is not None:
                 try:
@@ -204,7 +210,20 @@ class Engine:
                     message="Debug saved locally: "+str(image)+" | "+str(meta)
                     self.refill_event("diagnostic",message=score_summary(last_scores));self.refill_event("diagnostic",message=message);self.post("log",message)
                 except Exception as debug_exc:self.post("log","Refill debug write failed: "+str(debug_exc))
-            self.refill_event("end",test=test,trunk_only=trunk_only,result="FAIL",message=str(exc));raise
+            self.refill_event("end",test=test,trunk_only=trunk_only,result="FAIL",message=str(exc))
+            if test:
+                raise
+            if l_attempts and not escape_attempted and not self.stop.is_set():
+                try:
+                    # Close only UI this attempt may have opened, using a fresh observation.
+                    guard(False)
+                    hits=scan()
+                    if "inventory" in hits:
+                        diagnostic("Closing inventory after skipped refill")
+                        key("ESC")
+                except Exception as cleanup_exc:
+                    diagnostic("Refill cleanup deferred: "+str(cleanup_exc))
+            return False
         finally:
             diagnostic(f"INPUT L SUMMARY: attempts={l_attempts}; automatic retry=0 (application only)")
     def run_refill_test(self):
@@ -254,6 +273,7 @@ class Engine:
         try:
             d=Detector(self.cfg)
             refill=RefillSchedule(self.cfg,self.started);vision=RefillVision() if refill.enabled else None
+            refill_clear_frames = None
             if refill.enabled:self.post('log',f'Refill enabled: {refill.mode}, target {refill.target} {"rounds" if refill.mode=="round" else "minutes"}')
             self.post('log',f'Asset check: {len(d.templates)}/12 templates ready')
             with (getattr(mss, 'MSS', None) or mss.mss)() as cap:
@@ -264,6 +284,7 @@ class Engine:
                     elif not h or not U.IsWindow(h):h=find_window(cfg['window'])
                     if not h or fg!=h or U.IsIconic(h):
                         self.latest=None;self.keys.release();minigame.reset();refill.interrupt()
+                        if refill_clear_frames is not None:refill_clear_frames=0
                         msg=f"Window not found: {cfg['window']}" if not h else 'Game not focused: '+window_title(h)
                         if msg!=last_focus:self.post('log',msg);last_focus=msg
                         self.post('status',msg);self.stop.wait(.15);continue
@@ -271,12 +292,25 @@ class Engine:
                     rect=region(h)
                     if rect!=last_rect:
                         minigame.reset();refill.interrupt()
+                        if refill_clear_frames is not None:refill_clear_frames=0
                         self.post('log',f'Capture client: {rect}');last_rect=rect
                     if rect['width']<640 or rect['height']<360 or abs(rect['width']/max(1,rect['height'])-16/9)>.09:
                         self.latest=None;self.keys.release();minigame.reset();refill.interrupt();self.post('status',f"Unsupported client: {rect['width']}x{rect['height']} (use 16:9)");self.stop.wait(.3);continue
                     raw=validate_frame(cap.grab(rect),4,'CAPTURE_FRAME');f=cv2.cvtColor(raw,cv2.COLOR_BGRA2BGR);f=cv2.resize(f,(1920,1080));
                     if self.overlay_live and captured_overlay(f):
+                        if refill_clear_frames is not None:refill_clear_frames=0
                         self.latest=None;self.keys.release();minigame.reset();refill.interrupt();self.overlay_live=False;self.post('overlay_error','Overlay appeared in capture; disabled to prevent false detections.');self.stop.wait(.15);continue
+                    if refill_clear_frames is not None:
+                        # Confirm the inventory is closed before handing input back to fishing.
+                        hits=vision.scan(f) if is_refill_fhd(rect) else None
+                        if hits is None or {"inventory","storage","take","confirm"}.intersection(hits):
+                            refill_clear_frames=0
+                        else:
+                            refill_clear_frames+=1
+                        if refill_clear_frames<2:
+                            self.post('status','REFILL SKIPPED | Waiting for inventory to close')
+                            self.stop.wait(.10);continue
+                        refill_clear_frames=None
                     r=d.detect(f);s=r['state'];dry=cfg['dry_run']; action='release'; control=cfg['minigame_control']; gate.update(s,now)
                     if s!=prev_state or now-last_diag>=3:
                         scores=' '.join(f'{k}={v:.2f}' for k,v in r['scores'].items())
@@ -331,9 +365,16 @@ class Engine:
                             refill.interrupt()
                         if is_refill_fhd(rect) and refill.ready(s,active,now,confirmed_catch=confirmed_catch) and not self.stop.is_set():
                             self.post('stats',(self.success,self.fail,self.unknown,int(now-self.started)))
-                            if not self.refill_bait(cap,h,rect,vision):break
-                            refill.finished(time.monotonic());last_wait=time.monotonic();last_start=last_wait;sent_start=False
-                            self.post('status','IDLE | Refill sequence completed');continue
+                            refill_ok=self.refill_bait(cap,h,rect,vision)
+                            if self.stop.is_set():break
+                            last_wait=time.monotonic();last_start=last_wait;sent_start=False
+                            refill.finished(last_wait)
+                            if refill_ok:
+                                self.post('status','IDLE | Refill sequence completed')
+                            else:
+                                refill_clear_frames=0
+                                self.post('log','Refill skipped; continuing with the next fishing round after inventory closes')
+                            continue
                         if s=='idle' and not active and not (refill.due and is_refill_fhd(rect)) and cfg['start_key'] and cfg['auto_fishing'] and (not sent_start or cfg['auto_restart'] and cfg['auto_recovery']) and now-max(last_wait,last_start,self.started)>cfg['restart_delay']:
                             if not dry and not self.stop.is_set() and U.GetForegroundWindow()==h:self.keys.tap(cfg['start_key'],cfg['start_ms']/1000)
                             last_start=now;sent_start=True;self.post('log','Configured start key sent'+(' (preview)' if dry else ''))

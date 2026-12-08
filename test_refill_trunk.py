@@ -40,6 +40,28 @@ class TrunkTests(unittest.TestCase):
                 else:self.assertTrue(e.refill_bait(cap,1,RECT,RefillVision(),test=True))
             self.assertEqual(e.keys.key.call_args_list,[unittest.mock.call(ord("L"),False),unittest.mock.call(ord("L"),True)])
             e.stop.wait.assert_called_once_with(.150);e.keys.mouse.assert_not_called()
+    def test_auto_refill_failure_returns_control_and_closes_own_inventory(self):
+        for inventory_open in (False,True):
+            engine=main.Engine(dict(DEFAULT,refill_input_method="Virtual Key"),queue.Queue())
+            engine.keys=Mock()
+            capture=Mock()
+            capture.grab.return_value=np.zeros((1080,1920,4),np.uint8)
+            vision=Mock(last_scores={},profile="legacy")
+            vision.scan.side_effect=[{},{"inventory":(1,1)} if inventory_open else {}]
+
+            def fail_after_open(scan,key,click,guard,wait,log):
+                scan()
+                key("L")
+                raise RefillError("Bait missing")
+
+            with patch.object(main,"refill_context",return_value=(RECT,False)),patch.object(main,"run_refill",side_effect=fail_after_open),patch.object(main,"save_refill_debug",return_value=("x","y")):
+                self.assertFalse(engine.refill_bait(capture,1,RECT,vision))
+            self.assertFalse(engine.stop.is_set())
+            escape=unittest.mock.call(27)
+            self.assertEqual(engine.keys.key.call_args_list.count(escape),int(inventory_open))
+            events=[v for k,v in list(engine.events.queue) if k=="refill_event" and v["kind"]=="end"]
+            self.assertEqual([event["result"] for event in events],["FAIL"])
+
     def test_stale_target_after_geometry_change(self):
         e=main.Engine(DEFAULT.copy(),queue.Queue());e.keys=Mock()
         cap=Mock();cap.grab.return_value=np.zeros((1080,1920,4),np.uint8)
