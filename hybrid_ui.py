@@ -366,7 +366,7 @@ def install(App, root_path):
                 stats = None
                 if self.display_statistics.get():
                     stats = tuple(v.get() for v in self.metrics) + (self.refill_panel.next_text.get(),)
-                self.graph_overlay.draw(self.history,now,rect,show_graph=self.display_graph.get(),stats=stats,position=self.overlay_position.get(),opacity=self.overlay_opacity.get())
+                self.graph_overlay.draw(self.history,now,rect,show_graph=self.display_graph.get(),stats=stats,position=self.overlay_position.get(),opacity=self.overlay_opacity.get(),colors=self.appearance.graph_colors)
             except Exception as exc:
                 self.graph_overlay.destroy();self.graph_overlay=None
                 self.display_graph.set(False);self.display_statistics.set(False)

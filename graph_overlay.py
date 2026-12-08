@@ -76,7 +76,7 @@ class OverlayWindow:
 from session_metrics import overlay_rect
 
 class GraphOverlay(OverlayWindow):
-    def draw(self,history,now,rect=None,show_graph=True,stats=None,position="Top Left",opacity=84):
+    def draw(self,history,now,rect=None,show_graph=True,stats=None,position="Top Left",opacity=84,colors=None):
         if rect is None or not (show_graph or stats):self.hide();return
         w=480 if show_graph and stats else 340 if show_graph else 200
         h=20 + 22 * len(stats) if stats else 150
@@ -86,14 +86,16 @@ class GraphOverlay(OverlayWindow):
         if now-self.last_draw<.1:return
         self.last_draw=now
         g=self.canvas;g.delete("all")
+        bg,fg,muted,border,fish,bar=colors or ("#151a2b","#e8e9f4","#a6acc6","#41465a","#fda4af","#86efac")
+        g.configure(bg=bg)
         w,h=pos[2:]
         split=int(w*.60) if show_graph and stats else w if show_graph else 0
         if show_graph:
-            g.create_text(8,8,anchor="nw",text="POSITION / LAST 5s",fill="#e8e9f4")
+            g.create_text(8,8,anchor="nw",text="POSITION / LAST 5s",fill=fg)
             for j in range(5):
                 y=30+j*(h-48)/4
-                g.create_line(8,y,split-8,y,fill="#30354a")
-            for idx,color in ((1,"#fda4af"),(2,"#86efac")):
+                g.create_line(8,y,split-8,y,fill=border)
+            for idx,color in ((1,fish),(2,bar)):
                 prev=None
                 for p in history:
                     if p[idx] is None:prev=None;continue
@@ -101,11 +103,11 @@ class GraphOverlay(OverlayWindow):
                     y=30+(h-48)*max(0,min(1,(p[idx]-265)/540))
                     if prev:g.create_line(*prev,x,y,fill=color,width=2)
                     prev=(x,y)
-            g.create_text(8,h-5,anchor="sw",text="Fish Y",fill="#fda4af")
-            g.create_text(split-8,h-5,anchor="se",text="Bar Y",fill="#86efac")
+            g.create_text(8,h-5,anchor="sw",text="Fish Y",fill=fish)
+            g.create_text(split-8,h-5,anchor="se",text="Bar Y",fill=bar)
         if stats:
-            if split:g.create_line(split,8,split,h-8,fill="#41465a")
+            if split:g.create_line(split,8,split,h-8,fill=border)
             for i,(name,value) in enumerate(zip(("Caught","Lost","Unknown","Win rate","Runtime","AVG TIME","FISH / HOUR","Next Refill"),stats)):
                 y=10+i*(h-20)/len(stats)
-                g.create_text(split+8,y,anchor="nw",text=name,fill="#a6acc6")
-                g.create_text(w-8,y,anchor="ne",text=value,fill="#e8e9f4")
+                g.create_text(split+8,y,anchor="nw",text=name,fill=muted)
+                g.create_text(w-8,y,anchor="ne",text=value,fill=fg)

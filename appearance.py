@@ -15,6 +15,21 @@ THEMES={
  "Royal Purple":("#1a1227","#302143","#241a35","#402e56","#f1e7ff","#c5b3df","#5b4774","#c084fc"),
  "Crimson Red":("#26131b","#40232d","#321b24","#57313e","#ffe8ee","#deb3c0","#754658","#fb7185"),
 }
+NEW_THEMES={
+    "Midnight Marina": ("#0a1421","#13263a","#101e30","#1c344b","#eaf5fc","#a6c5d7","#36566e","#57d9ef"),
+    "Copper Dock": ("#181615","#282321","#211d1b","#362d28","#f8eee6","#cfb7a8","#654c3d","#f0a56a"),
+    "Violet Current": ("#151125","#241b3b","#1d1631","#362951","#f4edff","#c8b6e5","#584573","#b995ff"),
+    "Porcelain Harbor": ("#eef3f6","#ffffff","#e4ecef","#e8eff2","#172a36","#415966","#9cb1bd","#0b6e72"),
+    "Carbon Pulse": ("#101211","#1c201d","#151916","#282e28","#f1f4ee","#b6c4b1","#475346","#c8f35b"),
+}
+THEMES.update(NEW_THEMES)
+GRAPH_TRACES={
+    "Midnight Marina": ("#57d9ef","#f5cc76"),
+    "Copper Dock": ("#f0a56a","#a0c9e1"),
+    "Violet Current": ("#b995ff","#85ebba"),
+    "Porcelain Harbor": ("#6cdef0","#f5d17d"),
+    "Carbon Pulse": ("#83d5ff","#c8f35b"),
+}
 BASE=THEMES["Dark"]
 TH={
 "Dashboard":"ภาพรวม","Settings":"ตั้งค่า","Refill":"เติมเหยื่อ","Overlay":"โอเวอร์เลย์","Logs":"บันทึก",
@@ -79,7 +94,7 @@ def palette(theme,accent=""):
     for c in ("#6946bd","#7954ce","#514078","#51456f"):mapping[c]=accent
     mapping["#c4b5fd"]=accent_text
     for c in ("#72788e","#8990a6","#62687c","#94a3b8","#cbd5e1"):mapping[c]=muted
-    if theme=="Light":
+    if theme in ("Light","Porcelain Harbor"):
         mapping.update({"#4ade80":"#166534","#86efac":"#166534","#facc15":"#854d0e","#f87171":"#b91c1c","#fb7185":"#be123c","#fda4af":"#9f1239","#67e8f9":"#155e75","#3c2635":"#ffe4e6"})
     return mapping
 STYLE_NAMES=(".","TFrame","Card.TFrame","Card.TLabel","Muted.TLabel","Metric.TLabel","TButton","Accent.TButton","Stop.TButton","TEntry","TCombobox","TCheckbutton","TNotebook","TNotebook.Tab","Overlay.TCheckbutton","Overlay.Horizontal.TScale","Toggle.TCheckbutton","Pro.TEntry","ProChanged.TEntry","ProInvalid.TEntry","Pro.TButton","ProAccent.TButton","Pro.Horizontal.TScale","TScrollbar","TLabel")
@@ -102,7 +117,7 @@ class AppearanceManager:
         self.panel=box
         self.theme_var=tk.StringVar(value=self.theme)
         ttk.Label(box,text="Theme",style="Card.TLabel").grid(row=1,column=0,sticky="w")
-        t=ttk.Combobox(box,textvariable=self.theme_var,values=tuple(THEMES),state="readonly",width=13);t.grid(row=1,column=1,columnspan=3,sticky="ew",padx=3);t.bind("<<ComboboxSelected>>",lambda e:self.change(theme=self.theme_var.get()))
+        t=ttk.Combobox(box,textvariable=self.theme_var,values=tuple(THEMES),state="readonly",width=18);t.grid(row=1,column=1,columnspan=3,sticky="ew",padx=3);t.bind("<<ComboboxSelected>>",lambda e:self.change(theme=self.theme_var.get()))
         self.swatch=tk.Label(box,text="Accent Color",padx=4);self.swatch.grid(row=2,column=0,sticky="ew",pady=2)
         ttk.Button(box,text="Choose Color",command=self.pick).grid(row=2,column=1,sticky="ew")
         ttk.Button(box,text="Reset to Default",command=self.reset).grid(row=2,column=2,columnspan=2,sticky="ew")
@@ -113,6 +128,26 @@ class AppearanceManager:
         ttk.Button(box,text="Help / User Guide",command=self.help).grid(row=4,column=2,sticky="ew",padx=2)
         ttk.Button(box,text="About",command=self.about).grid(row=4,column=3,sticky="ew",padx=2)
         ttk.Label(box,textvariable=app.updater.info,style="Muted.TLabel",wraplength=400).grid(row=5,column=0,columnspan=4,sticky="w")
+        previews=ttk.Frame(parent)
+        previews.pack(fill="x",pady=4)
+        for i,(name,colors) in enumerate(NEW_THEMES.items()):
+            column=i%3
+            previews.columnconfigure(column,weight=1,uniform="theme-preview")
+            card=ttk.Frame(previews,style="Card.TFrame",padding=5)
+            card.grid(row=i//3,column=column,padx=3,pady=3,sticky="nsew")
+            bg,panel,row,entry,fg,_,border,accent=colors
+            preview=tk.Canvas(card,width=112,height=53,highlightthickness=0)
+            preview.pack()
+            preview.create_rectangle(0,0,112,53,fill=bg,outline="")
+            preview.create_rectangle(5,5,107,15,fill=entry,outline="")
+            preview.create_rectangle(5,5,39,15,fill=accent,outline="")
+            preview.create_rectangle(5,21,48,48,fill=panel,outline=border)
+            preview.create_text(27,34,text="Start",fill=fg,font=("Segoe UI",8))
+            preview.create_rectangle(53,21,107,48,fill=THEMES["Midnight Marina"][0] if name=="Porcelain Harbor" else row,outline=border)
+            fish,bar=GRAPH_TRACES[name]
+            preview.create_line(58,39,69,29,80,35,90,26,102,30,fill=fish,width=2)
+            preview.create_line(58,43,69,42,80,39,90,41,102,34,fill=bar,width=2)
+            ttk.Button(card,text=name,command=lambda theme=name:self.change(theme=theme)).pack(fill="x",pady=(3,0))
         self.capture()
         # Mirror display variables instead of changing the engine's technical state.
         p=app.pro_settings;r=app.refill_panel
@@ -152,6 +187,11 @@ class AppearanceManager:
         for name,(options,maps) in self.base_styles.items():
             if options:self.styles.configure(name,**{k:color(v) for k,v in options.items()})
             if maps:self.styles.map(name,**{k:[(*x[:-1],color(x[-1])) for x in values] for k,values in maps.items()})
+        self.graph_colors=None
+        if self.theme in GRAPH_TRACES:
+            graph_theme="Midnight Marina" if self.theme=="Porcelain Harbor" else self.theme
+            bg,_,_,_,fg,muted,border,_=THEMES[graph_theme]
+            self.graph_colors=(bg,fg,muted,border,*GRAPH_TRACES[self.theme])
         bg=THEMES[self.theme][0];fg=THEMES[self.theme][4];accent=self.accent or THEMES[self.theme][7]
         self.styles.configure("TScrollbar",background=THEMES[self.theme][3],troughcolor=bg)
         for n in ("Accent.TButton","ProAccent.TButton"):
