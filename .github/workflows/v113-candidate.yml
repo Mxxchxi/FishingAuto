@@ -37,9 +37,35 @@ jobs:
           name: FishingAuto-Release-Checksum
           path: dist/SHA256SUMS.txt
           if-no-files-found: error
+  admin:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - run: python -m pip install "pyinstaller>=6.11,<7"
+      - run: python -m unittest -v test_key_file test_admin_name test_fusion_admin test_adaptive_display
+      - name: Build and launch the standalone Admin executable
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name FishingAuto_Admin --icon FishingAuto.ico admin_key_manager.py
+          if ($LASTEXITCODE -ne 0) { throw "Admin build failed" }
+          $app = Start-Process -FilePath "dist/FishingAuto_Admin.exe" -ArgumentList "--verify-package" -PassThru
+          if (!$app.WaitForExit(60000)) {
+            Stop-Process -Id $app.Id -Force
+            throw "Admin startup timed out"
+          }
+          if ($app.ExitCode -ne 0) { throw "Admin startup check failed ($($app.ExitCode))" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FishingAuto-Admin-Windows-x64
+          path: dist/FishingAuto_Admin.exe
+          if-no-files-found: error
   publish:
     if: github.ref == 'refs/heads/v1.13-development' || (github.event_name == 'push' && github.ref_type == 'tag')
-    needs: build
+    needs: [build, admin]
     runs-on: windows-latest
     permissions:
       contents: write

@@ -3,7 +3,7 @@ from responsive_ui import ScrollSurface, grid_flow, columns_for
 enable_dpi_awareness()
 import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog
-import urllib.request,json,hashlib,urllib.error,os,pathlib,re,ctypes
+import urllib.request,json,hashlib,urllib.error,os,pathlib,re,ctypes,sys
 from ctypes import wintypes
 from release_version import VERSION
 from datetime import datetime, timezone, timedelta
@@ -54,7 +54,8 @@ def copy_text(key):
     if root.clipboard_get()!=key:raise RuntimeError("Clipboard verification failed")
 
 def key_path():
-    return pathlib.Path(os.environ.get("FISHINGAUTO_KEY_FILE",str(pathlib.Path(__file__).resolve().with_name("key.txt"))))
+    entry = sys.executable if getattr(sys, "frozen", False) else __file__
+    return pathlib.Path(os.environ.get("FISHINGAUTO_KEY_FILE",str(pathlib.Path(entry).resolve().with_name("key.txt"))))
 def read_key_file():
     try:key=key_path().read_text(encoding="utf-8-sig").strip()
     except FileNotFoundError:return ""
@@ -68,6 +69,14 @@ def save_entered_key(key):
 
 root=tk.Tk();root.title(f"FishingAuto Admin Key Manager V{VERSION}");display_layout=AdaptiveDisplay(root,"admin",(1180,720),(640,460))
 root.withdraw()
+if getattr(sys, "frozen", False) and sys.argv[1:] == ["--verify-package"]:
+    sample = b"FishingAuto Admin"
+    if dpapi(dpapi(sample), decrypt=True) != sample:
+        raise RuntimeError("DPAPI round trip failed")
+    if key_path() != pathlib.Path(sys.executable).resolve().with_name("key.txt"):
+        raise RuntimeError("The key path must be beside the executable")
+    root.destroy()
+    raise SystemExit(0)
 try:
     password=read_key_file()
     entered=not password
