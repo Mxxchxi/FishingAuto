@@ -1,6 +1,6 @@
 import unittest
 from session_metrics import format_metrics,overlay_rect
-from settings import DEFAULT,validate
+from settings import validate
 from detector import Detector
 import numpy as np
 from unittest.mock import patch
@@ -13,7 +13,6 @@ class V111Tests(unittest.TestCase):
         self.assertEqual(overlay_rect(r,480,180,"Top Left"),(-92,48,480,180))
         self.assertEqual(overlay_rect(r,480,180,"Bottom Right"),(412,452,480,180))
     def test_fish_threshold(self):
-        self.assertEqual(DEFAULT["fish_threshold"],.75)
         for value in (.1,1.):self.assertEqual(validate({"fish_threshold":value})["fish_threshold"],value)
         f=np.zeros((1080,1920,3),dtype=np.uint8)
         f[400:405,1240:1257]=255

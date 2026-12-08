@@ -1,6 +1,6 @@
 import unittest
 from controls import control_hold
-from settings import validate,DEFAULT
+from settings import DEFAULT, validate,DEFAULT
 from overlay_preview import fit_16_9
 from PIL import Image
 from main import App
