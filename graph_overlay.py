@@ -79,7 +79,7 @@ class GraphOverlay(OverlayWindow):
     def draw(self,history,now,rect=None,show_graph=True,stats=None,position="Top Left",opacity=84):
         if rect is None or not (show_graph or stats):self.hide();return
         w=480 if show_graph and stats else 340 if show_graph else 200
-        h=180 if stats else 150
+        h=20 + 22 * len(stats) if stats else 150
         pos=overlay_rect(rect,w,h,position)
         self.show_at(pos)
         self.win.attributes("-alpha",max(.2,min(1,opacity/100)))
@@ -105,7 +105,7 @@ class GraphOverlay(OverlayWindow):
             g.create_text(split-8,h-5,anchor="se",text="Bar Y",fill="#86efac")
         if stats:
             if split:g.create_line(split,8,split,h-8,fill="#41465a")
-            for i,(name,value) in enumerate(zip(("Caught","Lost","Unknown","Win rate","Runtime","AVG TIME","FISH / HOUR"),stats)):
-                y=10+i*(h-20)/7
+            for i,(name,value) in enumerate(zip(("Caught","Lost","Unknown","Win rate","Runtime","AVG TIME","FISH / HOUR","Refill"),stats)):
+                y=10+i*(h-20)/len(stats)
                 g.create_text(split+8,y,anchor="nw",text=name,fill="#a6acc6")
                 g.create_text(w-8,y,anchor="ne",text=value,fill="#e8e9f4")

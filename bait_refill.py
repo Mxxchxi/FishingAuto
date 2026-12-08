@@ -119,8 +119,10 @@ class RefillSchedule:
     def interrupt(self):
         self.idle = None
 
-    def ready(self, state, active, now):
+    def ready(self, state, active, now, *, confirmed_catch=False):
         self.update_due(now)
+        if self.due and not active and state == "success" and confirmed_catch:
+            return True
         if not self.due or active or state != "idle":
             self.interrupt()
             return False

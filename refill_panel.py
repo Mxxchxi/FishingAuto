@@ -36,7 +36,7 @@ class RefillPanel(ttk.Frame):
             entry=ttk.Combobox(row,textvariable=app.vars[key],values=choices[key],state="readonly",width=14) if key in choices else ttk.Entry(row,textvariable=app.vars[key],width=9,style="Pro.TEntry")
             entry.pack(side="right");self.controls[key]=entry
         ttk.Label(left,text="Inventory: L  /  Worm  /  MAX",style="Muted.TLabel").pack(anchor="w",pady=4)
-        ttk.Label(left,text="เติมเหยื่อเมื่อถึงกำหนดและเกมว่าง Random Offset ใช้หน่วยตามโหมด (0 = รอบเวลาคงที่)",style="Muted.TLabel",wraplength=240).pack(anchor="w")
+        ttk.Label(left,text="เมื่อถึงกำหนด เติมหลังจับปลาได้หรือเมื่อเกมว่าง Random Offset ใช้หน่วยตามโหมด (0 = รอบเวลาคงที่)",style="Muted.TLabel",wraplength=240).pack(anchor="w")
         buttons=ttk.Frame(left,style="Card.TFrame");buttons.pack(fill="x",pady=(4,0))
         self.save_button=ttk.Button(buttons,text="Save",style="Accent.TButton",command=app.save);self.save_button.pack(side="left",fill="x",expand=True,padx=2)
         self.reset_button=ttk.Button(buttons,text="Reset Refill",command=self.reset);self.reset_button.pack(side="left",fill="x",expand=True,padx=2)

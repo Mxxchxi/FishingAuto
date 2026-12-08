@@ -315,6 +315,7 @@ class Engine:
                             action='release: Auto Minigame off'
                     else:
                         self.keys.release();minigame.reset()
+                        confirmed_catch = s == 'success' and active and not counted
                         if s in ('success','failure') and active and not counted:
                             if s=='success':self.success+=1;self.post('log','Catch confirmed')
                             else:self.fail+=1;self.post('log','Fish escaped: failure confirmed')
@@ -328,7 +329,7 @@ class Engine:
                         if refill.enabled and not is_refill_fhd(rect):
                             # Defer only refill; do not block the original auto-restart logic.
                             refill.interrupt()
-                        if is_refill_fhd(rect) and refill.ready(s,active,now) and not self.stop.is_set():
+                        if is_refill_fhd(rect) and refill.ready(s,active,now,confirmed_catch=confirmed_catch) and not self.stop.is_set():
                             self.post('stats',(self.success,self.fail,self.unknown,int(now-self.started)))
                             if not self.refill_bait(cap,h,rect,vision):break
                             refill.finished(time.monotonic());last_wait=time.monotonic();last_start=last_wait;sent_start=False

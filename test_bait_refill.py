@@ -35,6 +35,19 @@ class RefillTests(unittest.TestCase):
         self.assertFalse(refill.ready("idle",False,62))
         self.assertTrue(refill.ready("idle",False,62.45))
 
+    def test_due_refill_can_start_on_fresh_confirmed_catch(self):
+        cfg=validate({"auto_refill_bait":True,"dry_run":False,"refill_rounds":2})
+        refill=RefillSchedule(cfg,0)
+        refill.completed(1)
+        self.assertFalse(refill.ready("success",False,1,confirmed_catch=True))
+        refill.completed(2)
+        self.assertFalse(refill.ready("failure",False,2))
+        self.assertFalse(refill.ready("success",False,2))
+        self.assertFalse(refill.ready("success",True,2,confirmed_catch=True))
+        self.assertTrue(refill.ready("success",False,2,confirmed_catch=True))
+        refill.finished(3)
+        self.assertFalse(refill.ready("success",False,3,confirmed_catch=True))
+
     def test_time_and_disabled(self):
         for enabled,dry in ((False,False),(True,True)):
             r=RefillSchedule(validate({"auto_refill_bait":enabled,"dry_run":dry}),0);r.completed(9999);self.assertFalse(r.due)
