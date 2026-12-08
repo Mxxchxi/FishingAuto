@@ -10,6 +10,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 import cv2
+import numpy as np
 from PIL import Image, ImageTk
 
 from app_storage import data_dir
@@ -54,7 +55,7 @@ def game_frame(capture, handle, rect):
 def capture_game(title):
     handle, rect = game_target(title)
     with DesktopCapture() as capture:
-        return cv2.cvtColor(game_frame(capture, handle, rect), cv2.COLOR_BGRA2GRAY)
+        return cv2.cvtColor(game_frame(capture, handle, rect), cv2.COLOR_BGRA2RGB)
 
 def open_replay_writer(path):
     writer = cv2.VideoWriter(
@@ -94,6 +95,9 @@ def open_template_capture(app):
     def local(en, th):
         return th if thai else en
     dialog.title(local("Personal detection templates", "ภาพต้นแบบส่วนตัว"))
+    screen_width, screen_height = dialog.winfo_screenwidth(), dialog.winfo_screenheight()
+    dialog.geometry(f"{min(1120, round(screen_width * .85))}x{min(850, round(screen_height * .85))}")
+    dialog.minsize(min(520, screen_width), min(460, screen_height))
     body = ttk.Frame(dialog, padding=12)
     body.pack(fill="both", expand=True)
     selection = tk.StringVar(value=next(iter(LABELS)))
@@ -102,37 +106,68 @@ def open_template_capture(app):
     status = tk.StringVar(value=local("Stop fishing, choose a state, then switch to the game after clicking Capture.", "หยุดตกปลา เลือกสถานะ แล้วสลับเข้าเกมภายใน 3 วินาทีหลังจากกดแคป"))
     ttk.Label(body, textvariable=status, wraplength=365).pack(fill="x", pady=6)
     canvas = tk.Canvas(body, width=360, height=100, highlightthickness=0)
-    canvas.pack()
+    canvas.pack(fill="both", expand=True)
     directory = data_dir() / "templates"
-    crop = None
+    frame_image = None
     start = None
     box = None
-    scale = 1
+    view = None
+    zoom = tk.BooleanVar(value=False)
     replay = None
     recording = None
     scheduled = None
     recording_path = None
     frame_count = 0
 
-    def reset_preview(*_):
-        nonlocal crop, start, box
-        crop = start = box = None
-        canvas.delete("all")
+    def reset_selection():
+        nonlocal start, box
+        start = box = None
         save.state(["disabled"])
         path = directory / (LABELS[selection.get()] + ".png")
         restore.state(["!disabled"] if path.is_file() else ["disabled"])
 
-    def show_crop(frame):
-        nonlocal crop, scale
-        reset_preview()
+    def reset_preview():
+        nonlocal frame_image, view
+        frame_image = view = None
+        reset_selection()
+        canvas.delete("all")
+
+    def redraw(*_):
+        nonlocal view
+        canvas.delete("all")
+        if frame_image is None:
+            return
         x, y, width, height = STATE_ROIS[LABELS[selection.get()]]
-        crop = frame[y:y + height, x:x + width]
-        scale = 2 if width * 2 + 40 < dialog.winfo_screenwidth() else 1
-        image = Image.fromarray(crop)
-        canvas.image = ImageTk.PhotoImage(image.resize((width * scale, height * scale), Image.Resampling.NEAREST))
-        canvas.configure(width=width * scale, height=height * scale)
-        canvas.create_image(0, 0, image=canvas.image, anchor="nw")
-        status.set(local("Drag around the text or icon to save it as a template.", "ลากกรอบรอบข้อความหรือไอคอนเพื่อบันทึกเป็นต้นแบบ"))
+        left, top, right, bottom = (x,y,x+width,y+height) if zoom.get() else (0,0,*frame_image.size)
+        ratio = min(canvas.winfo_width() / (right-left), canvas.winfo_height() / (bottom-top))
+        display_width = max(1, round((right-left) * ratio))
+        display_height = max(1, round((bottom-top) * ratio))
+        offset_x = (canvas.winfo_width() - display_width) // 2
+        offset_y = (canvas.winfo_height() - display_height) // 2
+        view = left, top, offset_x, offset_y, display_width / (right-left), display_height / (bottom-top)
+
+        image = frame_image.crop((left,top,right,bottom))
+        sampler = Image.Resampling.NEAREST if zoom.get() else Image.Resampling.LANCZOS
+        canvas.image = ImageTk.PhotoImage(image.resize((display_width,display_height),sampler))
+        canvas.create_image(offset_x,offset_y,image=canvas.image,anchor="nw")
+        canvas.create_rectangle(*screen_point(x,y),*screen_point(x+width,y+height),outline="#facc15",width=2)
+        if box is not None:
+            canvas.create_rectangle(*screen_point(*box[:2]),*screen_point(*box[2:]),outline="#57d9ef",width=2,tags="selection")
+
+    def screen_point(x,y):
+        left,top,offset_x,offset_y,scale_x,scale_y = view
+        return offset_x+(x-left)*scale_x, offset_y+(y-top)*scale_y
+
+    def show_frame(frame):
+        nonlocal frame_image
+        frame_image = Image.fromarray(frame)
+        update_state_preview()
+
+    def update_state_preview(*_):
+        reset_selection()
+        redraw()
+        if frame_image is not None:
+            status.set(local("Select the icon or text inside the yellow box. Zoom in for a precise crop.", "ลากเลือกไอคอนหรือข้อความในกรอบเหลือง ใช้โหมดขยายเพื่อเลือกให้แม่นยำ"))
 
     def preview():
         nonlocal scheduled
@@ -140,7 +175,7 @@ def open_template_capture(app):
         try:
             if app.worker and app.worker.is_alive():
                 raise RuntimeError("Stop fishing before capturing a template.")
-            show_crop(capture_game(app.vars["window"].get().strip()))
+            show_frame(capture_game(app.vars["window"].get().strip()))
         except (ValueError, RuntimeError, OSError, cv2.error) as exc:
             status.set(str(exc))
         finally:
@@ -161,7 +196,7 @@ def open_template_capture(app):
         replay.set(cv2.CAP_PROP_POS_FRAMES, index)
         ok, frame = replay.read()
         if ok:
-            show_crop(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY))
+            show_frame(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
             frame_label.set(f"{index / REPLAY_FPS:.1f}s · {index + 1}/{int(replay.get(cv2.CAP_PROP_FRAME_COUNT))}")
         else:
             reset_preview()
@@ -256,36 +291,48 @@ def open_template_capture(app):
             replay.release()
 
     def point(event):
-        height, width = crop.shape
-        return max(0,min(event.x,width * scale)), max(0,min(event.y,height * scale))
+        left,top,offset_x,offset_y,scale_x,scale_y = view
+        x,y,w,h = STATE_ROIS[LABELS[selection.get()]]
+        px = round(left + (event.x-offset_x)/scale_x)
+        py = round(top + (event.y-offset_y)/scale_y)
+        return max(x,min(px,x+w)), max(y,min(py,y+h))
 
     def begin_selection(event):
         nonlocal start, box
-        if crop is None:
+        if view is None:
             return
-        start = point(event)
-        box = (*start, *start)
+        position = point(event)
+        cursor = screen_point(*position)
+        if max(abs(cursor[0]-event.x),abs(cursor[1]-event.y)) > 2:
+            return
+        start = position
+        box = (*start,*start)
         canvas.delete("selection")
-        canvas.create_rectangle(*box, outline="#57d9ef", width=2, tags="selection")
+        canvas.create_rectangle(*cursor,*cursor,outline="#57d9ef",width=2,tags="selection")
         save.state(["disabled"])
 
     def drag(event):
         nonlocal box
         if start is not None:
-            box = (*start, *point(event))
-            canvas.coords("selection", *box)
+            end = point(event)
+            box = (*start,*end)
+            canvas.coords("selection", *screen_point(*start), *screen_point(*end))
 
     def finish_selection(event):
+        nonlocal start
         drag(event)
-        if box and abs(box[0] - box[2]) >= 8 * scale and abs(box[1] - box[3]) >= 8 * scale:
+        start = None
+        if box and abs(box[0] - box[2]) >= 8 and abs(box[1] - box[3]) >= 8:
             save.state(["!disabled"])
 
     def save_selected():
-        x1, x2 = sorted((box[0] // scale, box[2] // scale))
-        y1, y2 = sorted((box[1] // scale, box[3] // scale))
+        x1, x2 = sorted((box[0], box[2]))
+        y1, y2 = sorted((box[1], box[3]))
         name = LABELS[selection.get()]
         try:
-            save_template(directory / (name + ".png"), name, crop[y1:y2, x1:x2])
+            selected = np.asarray(frame_image.crop((x1,y1,x2,y2)))
+            pixels = cv2.cvtColor(selected, cv2.COLOR_RGB2GRAY)
+            save_template(directory / (name + ".png"), name, pixels)
         except (ValueError, OSError, cv2.error) as exc:
             status.set(str(exc))
             return
@@ -320,7 +367,9 @@ def open_template_capture(app):
     ttk.Label(body,textvariable=clip_label,wraplength=365).pack(anchor="w")
     app.template_recording = False
     dialog.bind("<Destroy>", close_capture,add="+")
-    picker.bind("<<ComboboxSelected>>", show_replay_frame)
+    ttk.Checkbutton(buttons,text=local("Zoom selection area", "ขยายพื้นที่เลือก"),variable=zoom,command=redraw).pack(side="left",padx=5)
+    picker.bind("<<ComboboxSelected>>", update_state_preview)
+    canvas.bind("<Configure>", redraw)
     canvas.bind("<Button-1>", begin_selection)
     canvas.bind("<B1-Motion>", drag)
     canvas.bind("<ButtonRelease-1>", finish_selection)
