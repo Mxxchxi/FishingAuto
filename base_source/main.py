@@ -16,7 +16,7 @@ from controls import Keys, BiteGate, INPUT, MinigameControl
 from refill_keyboard import RefillKeyboard
 
 ROOT=Path(__file__).parent
-from app_storage import config_path, atomic_json, read_config
+from app_storage import config_path, atomic_json, read_config, data_dir
 from settings import DEFAULT, RANGES, ADVANCED, validate
 U=C.WinDLL("user32", use_last_error=True)
 U.SendInput.argtypes=[W.UINT,C.POINTER(INPUT),C.c_int]
@@ -271,7 +271,7 @@ class Engine:
         gate=BiteGate(self.cfg['bite_rearm']); minigame=MinigameControl(); active=False; awaiting=0; last_start=0; last_wait=0; last_preview=0; counted=False; prev_state=''; h=None; sent_start=False; last_mini=0; round_started=0; timeout_reported=False; last_diag=0; last_focus=None; last_action=None; last_rect=None
         self.post('log',f"Mode: {'PREVIEW - no input' if self.cfg['dry_run'] else 'LIVE - input enabled'} | Auto Fishing={self.cfg['auto_fishing']} | Auto Minigame={self.cfg['auto_minigame']} | Control={self.cfg['minigame_control']}")
         try:
-            d=Detector(self.cfg)
+            d=Detector(self.cfg,personal_dir=data_dir()/"templates")
             refill=RefillSchedule(self.cfg,self.started);vision=RefillVision() if refill.enabled else None
             refill_clear_frames = None
             if refill.enabled:self.post('log',f'Refill enabled: {refill.mode}, target {refill.target} {"rounds" if refill.mode=="round" else "minutes"}')

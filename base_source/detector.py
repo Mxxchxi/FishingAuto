@@ -7,6 +7,11 @@ from settings import DEFAULT
 # Official templates; dimensions below are the existing matching ROI limits.
 ASSET_DIR=Path(__file__).resolve().parent/"assets"
 TEMPLATE_LIMITS={"mini":(115,65),"bite":(225,80),"success":(120,80),"wait":(330,60),"failure":(210,120),"wait_cancel":(175,65),**{f"{side}{i}":(81,410) for side in ("top","bottom") for i in range(3)}}
+STATE_ROIS = {
+    "mini": (910,250,115,65), "bite": (850,550,225,80),
+    "success": (900,540,120,80), "wait": (530,965,330,60),
+    "failure": (855,345,210,120), "wait_cancel": (1205,965,175,65),
+}
 class AssetError(RuntimeError):pass
 class FrameError(RuntimeError):pass
 
@@ -43,6 +48,28 @@ def load_templates(asset_dir=None):
         raise AssetError(f"ASSET_SIZE_INVALID: {root}; bar templates must have equal dimensions")
     return templates
 
+def valid_state_template(name, image):
+    if name not in STATE_ROIS or image is None or image.ndim != 2 or image.dtype != np.uint8:
+        return False
+    height, width = image.shape
+    _, _, max_width, max_height = STATE_ROIS[name]
+    return 8 <= width <= max_width and 8 <= height <= max_height and image.std() >= 2
+
+def load_personal_templates(directory):
+    templates = {}
+    for name in STATE_ROIS:
+        try:
+            with (Path(directory) / (name + ".png")).open("rb") as file:
+                data = file.read(256 * 1024 + 1)
+            if not data or len(data) > 256 * 1024:
+                continue
+            image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+            if valid_state_template(name, image):
+                templates[name] = image
+        except (OSError, cv2.error):
+            continue
+    return templates
+
 def validate_frame(frame,channels,source="FRAME"):
     if frame is None:raise FrameError(f"{source}_EMPTY: received None")
     if not isinstance(frame,np.ndarray) or frame.size==0:raise FrameError(f"{source}_EMPTY: missing image pixels")
@@ -70,18 +97,19 @@ def find_bar_edges(top_scores, bottom_scores, edge_height, threshold):
 
 
 class Detector:
-    def __init__(self,cfg=None,asset_dir=None):
+    def __init__(self,cfg=None,asset_dir=None,personal_dir=None):
         self.cfg=DEFAULT.copy();self.cfg.update(cfg or {})
         self.templates=load_templates(asset_dir)
+        self.personal_templates = load_personal_templates(personal_dir) if personal_dir is not None else {}
     def match(self,g,name,box):
-        x,y,w,h=box; a=g[y:y+h,x:x+w]; t=self.templates[name]
+        x,y,w,h=box; a=g[y:y+h,x:x+w]; t=self.personal_templates.get(name, self.templates[name])
         if a.shape[0]<t.shape[0] or a.shape[1]<t.shape[1]: return 0
         return float(cv2.matchTemplate(a,t,cv2.TM_CCOEFF_NORMED).max())
     def detect(self,frame):
         frame=validate_frame(frame,3)
         f=cv2.resize(frame,(1920,1080)) if frame.shape[:2]!=(1080,1920) else frame
         g=cv2.cvtColor(f,cv2.COLOR_BGR2GRAY)
-        scores={n:self.match(g,n,b) for n,b in {'mini':(910,250,115,65),'bite':(850,550,225,80),'success':(900,540,120,80),'wait':(530,965,330,60),'failure':(855,345,210,120),'wait_cancel':(1205,965,175,65)}.items()}
+        scores={n:self.match(g,n,b) for n,b in STATE_ROIS.items()}
         r={'scores':scores,'state':'idle','fish':None,'bar':None,'progress':None}
         if scores['mini']>self.cfg['mini_threshold']:
             r['state']='mini'

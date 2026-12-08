@@ -224,6 +224,8 @@ def install(App, root_path):
             for cb in self.overlay_checks:cb.state(["!disabled"] if self.vars["show_overlay"].get() else ["disabled"])
         self.vars["show_overlay"].trace_add("write",enable_checks);enable_checks()
         self.test_button=ttk.Button(opts,text="Test Overlay",command=self.test_overlay);self.test_button.pack(fill="x",pady=(6,0))
+        from template_capture import open_template_capture
+        ttk.Button(opts,text="Capture Personal Template",command=lambda:open_template_capture(self)).pack(fill="x",pady=(4,0))
         combined=card(controls,"GRAPH & STATISTICS");combined.grid(row=0,column=1,sticky="nsew",padx=(4,0));self.telemetry_card=combined
         ttk.Separator(combined).pack(fill="x",pady=(0,4))
         ttk.Checkbutton(combined,text="Display Graph",variable=self.display_graph,command=self.apply_graph_display,style="Toggle.TCheckbutton").pack(fill="x",pady=3)

@@ -54,6 +54,27 @@ class AssetTests(unittest.TestCase):
         rng=np.random.default_rng(7)
         frame=rng.integers(0,256,(1080,1920,3),dtype=np.uint8)
         self.assertEqual(original.detect(frame),unicode_detector.detect(frame))
+    def test_personal_capture_is_local_and_corrupt_file_falls_back(self):
+        from detector import STATE_ROIS
+        from template_capture import save_template
+        personal = self.root.parent / "personal"
+        custom = np.random.default_rng(3).integers(0,256,(16,20),dtype=np.uint8)
+        path = personal / "success.png"
+        save_template(path, "success", custom)
+        (personal / "bite.png").write_bytes(b"corrupt")
+        detector = Detector(asset_dir=self.root, personal_dir=personal)
+        self.assertEqual(set(detector.personal_templates), {"success"})
+        np.testing.assert_array_equal(detector.personal_templates["success"], custom)
+        frame = np.zeros((1080,1920),np.uint8)
+        x,y,w,h = STATE_ROIS["success"]
+        frame[y:y+16,x:x+20] = custom
+        self.assertGreater(detector.match(frame,"success",(x,y,w,h)), .99)
+        with self.assertRaises(ValueError):
+            save_template(path,"success",np.zeros((16,20),np.uint8))
+        np.testing.assert_array_equal(Detector(personal_dir=personal).personal_templates["success"],custom)
+        path.unlink()
+        self.assertFalse(Detector(personal_dir=personal).personal_templates)
+
     def test_missing(self):
         (self.root/"mini.png").unlink()
         with self.assertRaisesRegex(AssetError,"ASSET_MISSING: .*mini.png"):load_templates(self.root)

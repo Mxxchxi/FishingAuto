@@ -32,6 +32,7 @@ GRAPH_TRACES={
 }
 BASE=THEMES["Dark"]
 TH={
+"Capture Personal Template":"แคปภาพต้นแบบส่วนตัว",
 "Dashboard":"ภาพรวม","Settings":"ตั้งค่า","Refill":"เติมเหยื่อ","Overlay":"โอเวอร์เลย์","Logs":"บันทึก",
 "Language & Appearance":"ภาษาและรูปลักษณ์","Language":"ภาษา","Theme":"ธีม","Accent Color":"สีเน้น","Choose Color":"เลือกสี","Reset to Default":"คืนค่าเริ่มต้น","Help / User Guide":"คู่มือใช้งาน","About":"เกี่ยวกับ",
 "Check for Updates":"ตรวจสอบอัปเดต","Install Update":"ติดตั้งอัปเดต","Installed Versions":"เวอร์ชันที่ติดตั้ง","Update":"อัปเดต","Checking for updates...":"กำลังตรวจสอบอัปเดต...","No newer release found":"ไม่พบเวอร์ชันใหม่","Update available: ":"พบเวอร์ชันใหม่: ","Stop engine before updating.":"หยุดระบบก่อนอัปเดต","Download and verify new version?":"ดาวน์โหลดและตรวจสอบเวอร์ชันใหม่หรือไม่","Downloading update...":"กำลังดาวน์โหลดอัปเดต...","Update installed side by side":"ติดตั้งเวอร์ชันใหม่แยกโฟลเดอร์แล้ว","Open the new version after closing this program?":"เปิดเวอร์ชันใหม่หลังปิดโปรแกรมนี้หรือไม่","Illustrated guide is not included in this development candidate.":"Candidate นี้ยังไม่มีคู่มือภาพ","START / F10":"เริ่ม / F10","STOP / F10":"หยุด / F10","Save settings":"บันทึกค่า","Save":"บันทึก","Sync":"ซิงก์","RUNTIME":"เวลาทำงาน","LICENSE REMAINING":"เวลาใช้งานคงเหลือ",
