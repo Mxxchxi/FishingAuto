@@ -365,7 +365,7 @@ def install(App, root_path):
                 rect=sample[1] if sample else None
                 stats = None
                 if self.display_statistics.get():
-                    stats = tuple(v.get() for v in self.metrics) + (str(self.refill_panel.auto),)
+                    stats = tuple(v.get() for v in self.metrics) + (self.refill_panel.next_text.get(),)
                 self.graph_overlay.draw(self.history,now,rect,show_graph=self.display_graph.get(),stats=stats,position=self.overlay_position.get(),opacity=self.overlay_opacity.get())
             except Exception as exc:
                 self.graph_overlay.destroy();self.graph_overlay=None

@@ -105,7 +105,7 @@ class GraphOverlay(OverlayWindow):
             g.create_text(split-8,h-5,anchor="se",text="Bar Y",fill="#86efac")
         if stats:
             if split:g.create_line(split,8,split,h-8,fill="#41465a")
-            for i,(name,value) in enumerate(zip(("Caught","Lost","Unknown","Win rate","Runtime","AVG TIME","FISH / HOUR","Refill"),stats)):
+            for i,(name,value) in enumerate(zip(("Caught","Lost","Unknown","Win rate","Runtime","AVG TIME","FISH / HOUR","Next Refill"),stats)):
                 y=10+i*(h-20)/len(stats)
                 g.create_text(split+8,y,anchor="nw",text=name,fill="#a6acc6")
                 g.create_text(w-8,y,anchor="ne",text=value,fill="#e8e9f4")
